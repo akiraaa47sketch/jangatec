@@ -22,6 +22,7 @@ import { Net } from './net/net.js';
 import { Hud } from './ui/hud.js';
 import { CharacterMenu } from './ui/character.js';
 import { TouchControls, isTouchDevice } from './ui/touch.js';
+import { HudLayout } from './ui/hudlayout.js';
 import { Graphics } from './core/graphics.js';
 import { GfxMenu } from './ui/gfxmenu.js';
 import { KeysMenu } from './ui/keysmenu.js';
@@ -138,6 +139,8 @@ G.reflections = new Reflections(G); // reflexos (metais, jangada molhada na chuv
 G.keysMenu = new KeysMenu(G);
 G.admin = new AdminPanel(G); // L + Z: painel de testes (só no solo)
 if (MOBILE) G.touch = new TouchControls(G);
+G.hudLayout = new HudLayout(G); // arrastar/redimensionar HUD e botões (Gráficos → ✋ HUD)
+document.getElementById('hudEditOpen').onclick = () => G.hudLayout.open();
 
 canvas.addEventListener('mousedown', (e) => {
   if (!G.build.active) {

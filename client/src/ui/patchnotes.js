@@ -5,6 +5,19 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.42', versao: 'v0.42', data: '30/11/2026', titulo: 'HUD novo, baú que abre, celular completo e sons da abertura',
+    destaques: [
+      { tag: 'HUD', titulo: 'Arraste o HUD para onde quiser', texto: 'Em **Gráficos → ✋ HUD** (no celular: **⋯ Mais → Personalizar HUD**) dá para **arrastar** vida, arma, barra rápida, avisos e cada botão de toque, mudar o **tamanho** de cada um, o tamanho geral e a **opacidade**. Fica salvo (um layout para o celular, outro para o PC).' },
+      { tag: 'Baú', titulo: 'O baú abre de verdade', texto: 'A tampa **estoura para trás com um tranco** e sai uma **luz dourada** de dentro; só depois a janela abre — como a tampa de um baú — e os itens **saltam** um por um, em espaços com a cor da raridade.' },
+      { tag: 'Som', titulo: 'Cutscene com trilha e efeitos', texto: 'A abertura ganhou **trilha sonora** e sons próprios: chuva no casco, rádio chiando, tambores acelerando na turbulência, **pancada** quando o raio acerta, alarme da cabine, vento rugindo na queda, **silêncio** depois do impacto, coração e respiração ao acordar, gaivotas e um tema de esperança quando a jangada aparece.' },
+    ],
+    secoes: [
+      { icone: '📱', nome: 'Celular', itens: ['Botões novos: **chute**, **agachar** (liga/desliga) e o menu **⋯ Mais** com zoom, trocar arma, banjo, dessoldar, 1ª/3ª pessoa, ajuda, FPS e personalizar HUD.', 'Construção com **todas** as ações no toque: girar 15°, inclinar, endireitar, girar livre, inverter, para a mira, encaixe.', 'Botão de **dessoldar** aparece sozinho perto de uma peça soldada; a vela vira segurando.', 'Os botões mostram o nome da ação e mudam conforme o contexto (Atirar/Atacar/Pegar/Disparar, Usar/Abrir/Sair, Mirar/Defender) e vibram ao tocar.'] },
+      { icone: '🖥', nome: 'HUD', itens: ['Vida num disco de vidro com aro de latão; arma num cartão com a munição grande.', 'Barra rápida com ícone das armas e brilho no espaço ativo; mensagens e aviso de interação novos.'] },
+      { icone: '🔊', nome: 'Sons', itens: ['Golpes, cortes no ar, baú abrindo (trinco, rangido, tampa e brilho), pegar item e inimigo caindo refeitos.', 'Um pouco de reverberação em tudo (o som ganha espaço).'] },
+    ],
+  },
+  {
     id: '0.41', versao: 'v0.41', data: '30/11/2026', titulo: 'Invadir navios, inimigos mais espertos e loot arrumado',
     destaques: [
       { tag: 'Naval', titulo: 'Invada o navio e limpe na espada', texto: 'Os navios de canhão agora têm **tripulação de verdade** no convés. Suba pela escada de corda: quando alguém invade, **todos largam os canhões** (o navio para de atirar) e vêm defender. Acabou com a tripulação — o navio vai a pique pouco depois.' },

@@ -119,24 +119,27 @@ export class Interact {
       if (G.events) G.events.shake = Math.max(G.events.shake, 0.12);
     }
 
+    // a janela só aparece depois que a tampa 3D abre (dá para ver o baú abrindo e a luz saindo)
+    const title = crate.id === 'i0,1c0' ? 'Cache inicial' : crate.id[0] === 'b' ? 'Baú do naufrágio' : 'Caixa de suprimentos';
+    const showPending = () => { if (this.openCrateId === crate.id && !this.gotLoot) G.hud.openLoot(title, {}, null, () => this.closeCrate(), true); };
+    this.gotLoot = false;
+    setTimeout(showPending, 320);
     if (G.net.online) {
-      G.hud.openLoot(crate.id === 'i0,1c0' ? 'Cache inicial' : 'Caixa de suprimentos', {}, null, () => this.closeCrate(), true);
       G.net.send({ t: 'crate:open', id: crate.id, x: crate.x, z: crate.z });
       return;
     }
 
     const state = G.world.openCrate(crate.id, 1);
     if (!state) { this.closeCrate(); return; }
-    // a janela aparece depois que a tampa abre (antecipação)
-    G.hud.openLoot(crate.id === 'i0,1c0' ? 'Cache inicial' : 'Caixa de suprimentos', {}, null, () => this.closeCrate(), true);
-    setTimeout(() => { if (this.openCrateId === crate.id) this.setCrateState(crate.id, state.loot); }, 380);
+    setTimeout(() => { if (this.openCrateId === crate.id) this.setCrateState(crate.id, state.loot); }, 560);
   }
 
   setCrateState(id, loot) {
     const G = this.G;
     G.world.applyCrateState(id, loot);
     if (this.openCrateId === id) {
-      G.hud.openLoot(id === 'i0,1c0' ? 'Cache inicial' : 'Caixa de suprimentos', loot,
+      this.gotLoot = true;
+      G.hud.openLoot(id === 'i0,1c0' ? 'Cache inicial' : id[0] === 'b' ? 'Baú do naufrágio' : 'Caixa de suprimentos', loot,
         (item, amount) => this.takeLoot(item, amount), () => this.closeCrate());
     }
   }

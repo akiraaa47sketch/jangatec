@@ -2,6 +2,7 @@
 import { ITEM_NAMES, BUFFS } from '../systems/survival.js';
 import { WEAPONS, parseWeaponKey, starsTxt } from '../systems/combat.js';
 import { keyOf, binds } from '../core/keybinds.js';
+import { sfx } from '../core/sfx.js';
 
 // ícones e cores da janela das caixas (raridade das armas pelas estrelas)
 const LOOT_ICON = { bandagem: '🩹', kit: '⛑️', municao: '🟡', cartucho: '🔴', bala_canhao: '⚫', canhao: '💣', canhao_ferro: '💣', gancho: '⚓', barra_proteina: '🍫', energetico: '🥤', chocolate: '🍫', peixe: '🐟', metal: '🔩', colete: '🦺' };
@@ -86,11 +87,14 @@ export class Hud {
   }
 
   openLoot(title, loot, onTake, onClose, pending = false) {
-    const panel = $('lootPanel'), wasOpen = !panel.hidden;
+    const panel = $('lootPanel'), wasOpen = !panel.hidden && !panel.classList.contains('closing');
+    clearTimeout(this._lootCloseT);
     $('lootTitle').textContent = title;
+    $('lootKind').textContent = /cache/i.test(title) ? 'Começo da jornada' : /naufr/i.test(title) ? 'Naufrágio' : 'Baú';
     panel.hidden = false;
-    if (!wasOpen) { panel.classList.remove('pop'); void panel.offsetWidth; panel.classList.add('pop'); } // entra com animação
-    this.renderLoot(loot, onTake, pending, !wasOpen);
+    if (!wasOpen) { panel.classList.remove('pop', 'closing'); void panel.offsetWidth; panel.classList.add('pop'); sfx.uiOpen(); } // tampa abre
+    this.renderLoot(loot, onTake, pending, !wasOpen || (this._lootPending && !pending)); // itens saltam quando chegam
+    this._lootPending = pending;
     $('lootClose').onclick = onClose;
     $('lootClose').textContent = 'Fechar [Esc]';
     // [E] pega tudo enquanto a janela está aberta
@@ -112,7 +116,10 @@ export class Hud {
       this._takeAll = null;
       return;
     }
-    $('lootStatus').textContent = items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'} — clique para pegar` : 'Esta caixa está vazia';
+    const touch = isTouch();
+    $('lootStatus').textContent = items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'} dentro` : '';
+    $('lootTip').innerHTML = items.length ? (touch ? 'Toque num item para pegar' : `Clique num item para pegar · <kbd>${keyOf('interact')}</kbd> pega tudo · <kbd>Esc</kbd> fecha`) : '';
+    if (!items.length) list.innerHTML = '<div class="loot-empty">Vazio — você já pegou tudo daqui.</div>';
     this._takeAll = items.length && onTake ? () => { for (const [id, amount] of items) onTake(id, amount); } : null;
     if (all) { all.hidden = !items.length; all.textContent = `Pegar tudo [${keyOf('interact')}]`; all.onclick = () => this._takeAll && this._takeAll(); }
     // armas primeiro, depois pelo nome
@@ -126,17 +133,21 @@ export class Hud {
       const card = document.createElement('button');
       card.type = 'button'; card.className = 'loot-card';
       card.style.setProperty('--rar', color);
-      if (stagger) card.style.animationDelay = `${0.08 + i * 0.06}s`; else card.style.animation = 'none';
-      card.innerHTML = `<span class="ic">${weapon ? WEAPON_ICON(weapon) : LOOT_ICON[id] || '📦'}</span><span class="nm"><b>${name}</b>${sub}</span><span class="qt">×${amount}</span><span class="take">Pegar</span>`;
+      if (stagger) card.style.animationDelay = `${0.32 + i * 0.07}s`; else card.style.animation = 'none';
+      card.title = `Pegar ${name}`;
+      card.innerHTML = `<span class="ic">${weapon ? WEAPON_ICON(weapon) : LOOT_ICON[id] || '📦'}</span><span class="nm"><b>${name}</b>${sub}</span><span class="qt">${amount}</span>`;
       card.onclick = () => { card.classList.add('taken'); setTimeout(() => onTake && onTake(id, amount), 160); };
       list.append(card);
     });
   }
 
   closeLoot() {
-    $('lootPanel').hidden = true;
-    $('lootItems').replaceChildren();
+    const panel = $('lootPanel');
     this._takeAll = null;
+    if (panel.hidden) return;
+    panel.classList.remove('pop'); panel.classList.add('closing'); sfx.uiClose(); // tampa fecha
+    clearTimeout(this._lootCloseT);
+    this._lootCloseT = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); $('lootItems').replaceChildren(); }, 190);
   }
 
   update(dt) {
@@ -202,7 +213,7 @@ export class Hud {
       const ammo = weapon && (weapon.ammo || weapon.noReload) ? `<em>${c.mags[id]}</em>` : '';
       hot += `<button type="button" data-slot="${i}" class="slot wpn${id === c.weaponId ? ' active' : ''}${weapon ? '' : ' empty'}"` +
         `${weapon ? ` title="${weapon.nome} ${'★'.repeat(c.rarOf(id))}" style="--rar:${RARITY[c.rarOf(id)]}"` : ''}>` +
-        `<kbd>${k}</kbd><span class="nm">${weapon ? short(weapon.nome) : ''}</span>${ammo}</button>`;
+        `<kbd>${k}</kbd>${weapon ? `<span class="wi">${WEAPON_ICON(weapon)}</span>` : ''}<span class="nm">${weapon ? short(weapon.nome) : ''}</span>${ammo}</button>`;
     }
     hot += '<i class="sep"></i>';
     for (const [item, act, icon, label] of CONSUMABLES) {
