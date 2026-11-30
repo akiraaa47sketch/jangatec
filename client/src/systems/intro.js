@@ -14,6 +14,7 @@ import { Explosions } from '../world/explosions.js';
 import { makePill, animatePill, disposePill, decodePill, PILL_SCALE, randomPill } from '../player/pill.js';
 import { makeHumanoid } from '../player/model.js';
 import { sfx, heliRotor, earRing, heliCrash } from '../core/sfx.js';
+import { CutsceneAudio } from '../core/cutsceneaudio.js';
 
 // roteiro (segundos)
 // Ritmo pensado para dar tempo de ler cada fala (~2,5–3 s cada) e acompanhar a queda.
@@ -63,6 +64,7 @@ export class Intro {
     // o jogador e os aliados reais (já na ilha) ficam escondidos até o despertar
     G.player.mesh.visible = false;
     this.flashes = [8.2, 10.4, T.strike];
+    this.audio = new CutsceneAudio(T); // trilha, chuva, alarme, impacto, despertar
 
     this._makeOverlay();
     this._onKey = (e) => { if (['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); this.skip(); } };
@@ -356,6 +358,7 @@ export class Intro {
     this.dt = dt; this.t += dt;
     const ct = this.t;
     if (ct >= T.end) { this.finish(); return; }
+    this.audio.update(ct);
     if (ct < T.strike) this._syncRiders();
     // céu fechado e mar bravo durante o voo; depois da queda amanhece limpo
     this.storm = ct < T.crash ? 1 : 0;
@@ -460,6 +463,7 @@ export class Intro {
     if (!this.active || this.t < 0.6) return;
     if (this.t >= T.end - 0.65) return;
     this.t = T.end - 0.6; // fecha com o mesmo fade do fim
+    this.audio.stop(0.5);
     if (!this.crashed) { this.crashed = true; heliRotor(0); this.heli.visible = false; if (this.island.wreck) this.island.wreck.group.visible = true; }
     for (const r of this.riders.values()) r.obj.visible = false;
     this._wakeCamera(T.end);
@@ -484,6 +488,7 @@ export class Intro {
     const G = this.G;
     this.active = false;
     heliRotor(0);
+    this.audio.stop(0.4);
     removeEventListener('keydown', this._onKey, true);
     G.renderer.domElement.removeEventListener('mousedown', this._onClick);
     removeEventListener('touchstart', this._onClick);

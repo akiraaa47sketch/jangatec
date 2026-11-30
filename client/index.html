@@ -26,9 +26,9 @@
   <div id="crosshair"></div>
   <div id="voiceHud"></div>
   <div id="cannonReticle" hidden><i></i></div>
-  <div id="objective"></div>
-  <div id="bossBar" hidden><b id="bossName"></b><i><s id="bossFill"></s></i></div>
-  <div id="vitals">
+  <div id="objective" data-hud="objective" data-hudlabel="Objetivo"></div>
+  <div id="bossBar" hidden data-hud="boss" data-hudlabel="Vida do chefe"><b id="bossName"></b><i><s id="bossFill"></s></i></div>
+  <div id="vitals" data-hud="vitals" data-hudlabel="Vida e estamina">
     <div id="lifeRing">
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <circle cx="32" cy="32" r="27" class="ring-track"/>
@@ -41,14 +41,14 @@
     <div id="buffs"></div>
     <span id="lockTag" hidden>Travado</span>
   </div>
-  <div id="weapon"></div>
-  <div id="prompt"></div>
-  <div id="invBar">
+  <div id="weapon" data-hud="weapon" data-hudlabel="Arma e munição"></div>
+  <div id="prompt" data-hud="prompt" data-hudlabel="Aviso de interação"></div>
+  <div id="invBar" data-hud="invBar" data-hudlabel="Barra rápida">
     <div id="inv"></div>
     <div id="hotbar"></div>
   </div>
-  <div id="msgs"></div>
-  <div id="eventBox" hidden>
+  <div id="msgs" data-hud="msgs" data-hudlabel="Mensagens"></div>
+  <div id="eventBox" hidden data-hud="event" data-hudlabel="Alerta de evento">
     <span id="eventArrow">▲</span>
     <div><b id="eventTitle"></b><p id="eventText"></p>
       <div id="eventMeter"><label id="eventMeterLabel"></label><i><b id="eventMeterFill"></b></i></div></div>
@@ -88,7 +88,7 @@
 </div>
 
 <div id="gfxPanel" hidden>
-  <header><h2>Gráficos</h2><span><button id="keysOpen" type="button" class="gfx-btn">⌨ Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
+  <header><h2>Gráficos</h2><span><button id="hudEditOpen" type="button" class="gfx-btn">✋ HUD</button> <button id="keysOpen" type="button" class="gfx-btn">⌨ Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
   <label class="slider">Volume dos efeitos <input id="sfxVolGame" type="range" min="0" max="150" step="5"></label>
   <h3 class="gfx-sec">Câmera</h3>
   <label class="slider">FOV 1ª pessoa <span id="g_fov1pV"></span><input id="g_fov1p" type="range" min="60" max="110" step="1"></label>
@@ -133,13 +133,19 @@
 </div>
 
 <div id="lootPanel" hidden>
-  <header>
-    <h2 id="lootTitle">Caixa de suprimentos</h2>
-    <button id="lootClose" type="button" aria-label="Fechar caixa">Fechar</button>
-  </header>
-  <p id="lootStatus"></p>
-  <div id="lootItems"></div>
-  <button id="lootAll" type="button" hidden>Pegar tudo</button>
+  <div class="loot-lid"><i></i></div>
+  <div class="loot-body">
+    <header>
+      <div class="loot-head"><span class="loot-crest" aria-hidden="true"></span><div><p class="eyebrow" id="lootKind">Baú</p><h2 id="lootTitle">Caixa de suprimentos</h2></div></div>
+      <button id="lootClose" type="button" aria-label="Fechar caixa">Fechar</button>
+    </header>
+    <p id="lootStatus"></p>
+    <div id="lootItems"></div>
+    <div class="loot-foot">
+      <p id="lootTip"></p>
+      <button id="lootAll" type="button" hidden>Pegar tudo</button>
+    </div>
+  </div>
 </div>
 
 <div id="help" hidden>

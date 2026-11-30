@@ -150,6 +150,15 @@ export const PROPS = {
 // achados do fundo do mar: o mesmo prop, mas já nasce deitado na areia (afunda)
 const FIND_PROPS = { canhao: { ...PROPS.canhao, sinks: true }, canhao_ferro: { ...PROPS.canhao_ferro, sinks: true }, gancho: { ...PROPS.torreta, sinks: true } };
 export const ISLAND_CANNON_CHANCE = 0.2;
+const LID_OPEN = 1.85; // ângulo da tampa aberta (rad): tomba bem para trás
+let _glowTex = null;
+function glowTex() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,240,190,1)'); r.addColorStop(0.35, 'rgba(255,200,90,0.55)'); r.addColorStop(1, 'rgba(255,170,40,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return (_glowTex = new THREE.CanvasTexture(c));
+}
 const FIND_PROP_KIND = { canhao: 'canhao', canhao_ferro: 'canhao_ferro', gancho: 'torreta' };
 
 export class World {
@@ -226,7 +235,12 @@ export class World {
       // mola amortecida: a tampa abre com um tranco e quica um pouco
       crate.openV = (crate.openV || 0) + (((crate.opened ? 1 : 0) - crate.openT) * 110 - crate.openV * 11) * dt;
       crate.openT += crate.openV * dt;
-      crate.lid.rotation.x = -1.25 * Math.max(-0.02, crate.openT);
+      crate.lid.rotation.x = -LID_OPEN * Math.max(-0.02, crate.openT);
+      if (crate.glow) { // brilho dourado saindo de dentro do baú recém-aberto
+        const gl = crate.glow, u = (gl.userData.t += dt) / 1.5;
+        if (u >= 1) { crate.mesh.remove(gl); gl.material.dispose(); crate.glow = null; }
+        else { gl.material.opacity = Math.sin(Math.min(1, u * 4) * Math.PI / 2) * (1 - u) * 0.95; gl.scale.setScalar(0.9 + u * 0.9); gl.position.y = 0.45 + u * 0.35; }
+      }
     }
     // Fogueiras dos acampamentos tremulam.
     for (const isl of this.islands) if (isl.fire) {
@@ -514,7 +528,7 @@ export class World {
       starter: cid === LOOT_CONFIG.starterCache.id,
       opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0,
     };
-    lid.rotation.x = -1.25 * c.openT;
+    lid.rotation.x = -LID_OPEN * c.openT;
     this.crates.push(c);
     return c;
   }
@@ -882,7 +896,7 @@ export class World {
       const saved = this.crateStates.get(id);
       const c = { id, mesh: m, lid, x: sc.x, z: sc.z, y: gy, diff: this.difficulty(sc.x, sc.z), starter: false, sea: true,
         opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0, submerged: !G.startup || G.startup.waterLevel > gy + 0.3 };
-      lid.rotation.x = -1.25 * c.openT;
+      lid.rotation.x = -LID_OPEN * c.openT;
       out.push(c); this.crates.push(c);
     });
     return out;
@@ -947,7 +961,7 @@ export class World {
         id, mesh: chest, lid, x: w.x + wx, z: w.z + wz, y: gy, diff: this.difficulty(w.x, w.z), starter: false,
         opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0, submerged: false,
       };
-      lid.rotation.x = -1.25 * c.openT;
+      lid.rotation.x = -LID_OPEN * c.openT;
       crates.push(c); this.crates.push(c);
     }
     group.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
@@ -1058,7 +1072,13 @@ export class World {
 
   animateCrateOpen(id) {
     const crate = this.crates.find((item) => item.id === id);
-    if (crate) crate.opened = true;
+    if (!crate) return;
+    if (!crate.opened && !crate.glow && crate.mesh) { // primeira abertura: a tampa estoura e sai luz de dentro
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffd27a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      gl.userData.t = 0; gl.userData.noShadow = true; gl.position.set(0, 0.45, 0); crate.mesh.add(gl); crate.glow = gl;
+      crate.openV = 2.5; // tranco inicial (a mola faz o resto, com repique)
+    }
+    crate.opened = true;
   }
 
   openCrate(id, playerCount = 1) {
