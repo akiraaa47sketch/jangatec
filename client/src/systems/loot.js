@@ -77,22 +77,25 @@ export const LOOT_CONFIG = {
   regions: [ // r = índice da zona (0 pirata … 4 fim da rota)
     // ammo: [mín, máx] de munição; shellK: chance de vir cartucho no lugar de parte da munição
     // heal: chance de curativo; kitK: chance do curativo ser kit; extras: sorteios extras da tabela
-    // weapon: chance de arma; rarity: estrelas da arma (1★…5★)
-    { ammo: [5, 8], shellK: 0, heal: 0.4, kitK: 0, extras: 0, foodN: 1, weapon: 0.22, rarity: [0.7, 0.3, 0, 0, 0] },
-    { ammo: [6, 9], shellK: 0.3, heal: 0.42, kitK: 0, extras: 1, foodN: 1, weapon: 0.28, rarity: [0.42, 0.45, 0.13, 0, 0] },
-    { ammo: [7, 11], shellK: 0.35, heal: 0.45, kitK: 0.3, extras: 1, foodN: 1, weapon: 0.34, rarity: [0.18, 0.42, 0.32, 0.075, 0.005] },
-    { ammo: [8, 12], shellK: 0.4, heal: 0.5, kitK: 0.35, extras: 1, foodN: 2, weapon: 0.44, rarity: [0.06, 0.26, 0.42, 0.23, 0.03] },
-    { ammo: [9, 14], shellK: 0.4, heal: 0.55, kitK: 0.4, extras: 2, foodN: 2, weapon: 0.54, rarity: [0.01, 0.1, 0.31, 0.43, 0.15] },
+    // weapon: chance de arma (qual arma: weaponPools; estrelas: rollRarity)
+    { ammo: [5, 8], shellK: 0, heal: 0.4, kitK: 0, extras: 0, foodN: 1, weapon: 0.22 },
+    { ammo: [6, 9], shellK: 0.3, heal: 0.42, kitK: 0, extras: 1, foodN: 1, weapon: 0.28 },
+    { ammo: [7, 11], shellK: 0.35, heal: 0.45, kitK: 0.3, extras: 1, foodN: 1, weapon: 0.34 },
+    { ammo: [8, 12], shellK: 0.4, heal: 0.5, kitK: 0.35, extras: 1, foodN: 2, weapon: 0.44 },
+    { ammo: [9, 14], shellK: 0.4, heal: 0.55, kitK: 0.4, extras: 2, foodN: 2, weapon: 0.54 },
   ],
   // sorteio extra: [item, mín, máx, peso]
   extras: [['municao', 3, 5, 3], ['cartucho', 2, 3, 2], ['bandagem', 1, 1, 2], ['barra_proteina', 1, 1, 1], ['chocolate', 1, 1, 1], ['energetico', 1, 1, 1]],
-  weaponsByStar: {
-    1: ['tabua_prego', 'cano', 'faca_manteiga', 'bastao'],
-    2: ['facao', 'revolver'],
-    3: ['pistola'],
-    4: ['escopeta', 'rifle'],
-    5: ['rifle_precisao'],
-  },
+  // QUAL arma vem na caixa: sorteio com peso por zona (a raridade/estrelas é sorteada à parte).
+  // Antes metade das armas das zonas 0–1 era forçada a ser pistola/revólver e o revólver ainda
+  // repetia na tabela de 2★ — na prática quase toda arma achada era revólver.
+  weaponPools: [
+    [['tabua_prego', 1], ['cano', 1], ['faca_manteiga', 0.8], ['bastao', 1], ['facao', 1.4], ['revolver', 1.2], ['pistola', 1.2], ['sabre', 0.4], ['escopeta', 0.25]],
+    [['tabua_prego', 0.4], ['cano', 0.4], ['bastao', 0.4], ['facao', 1.6], ['revolver', 1.2], ['pistola', 1.5], ['sabre', 0.8], ['escopeta', 0.8], ['rifle', 0.35]],
+    [['facao', 1], ['revolver', 0.9], ['pistola', 1.6], ['sabre', 1], ['escopeta', 1.5], ['rifle', 1.3], ['rifle_precisao', 0.25]],
+    [['facao', 0.5], ['revolver', 0.6], ['pistola', 1.3], ['sabre', 1], ['escopeta', 1.9], ['rifle', 2], ['rifle_precisao', 0.6]],
+    [['sabre', 1], ['pistola', 1], ['escopeta', 2], ['rifle', 2.2], ['rifle_precisao', 1.2]],
+  ],
 };
 const FOODS = ['barra_proteina', 'energetico', 'chocolate'];
 // RARIDADE da arma achada (1★…4★; mais estrelas = mais forte, ver combat.js): chance por zona
@@ -175,13 +178,7 @@ export function generateCrateLoot(seed, id, difficulty, playerCount = 1) {
   for (let i = 0; i < R.extras; i++) { const [item, mn, mx] = chooseWeighted(random, LOOT_CONFIG.extras); add(item, between(mn, mx)); }
   // 4) arma (naufrágio tem um pouco mais de chance)
   if (random() < R.weapon + (wreck ? 0.08 : 0)) {
-    const roll = random();
-    let cumulative = 0, stars = 1;
-    for (let i = 0; i < R.rarity.length; i++) { cumulative += R.rarity[i]; if (roll < cumulative) { stars = i + 1; break; } }
-    const pool = LOOT_CONFIG.weaponsByStar[stars];
-    // ZONA PIRATA (zonas 0–1): metade das armas é arma de fogo simples (pistola ou revólver)
-    const simpleGun = regionIndex <= 1 && random() < 0.5;
-    const weapon = simpleGun ? (random() < 0.5 ? 'pistola' : 'revolver') : pool[Math.floor(random() * pool.length)];
+    const [weapon] = chooseWeighted(random, LOOT_CONFIG.weaponPools[regionIndex], 1);
     add(`arma_${weapon}_r${rollRarity(regionIndex, random)}`, 1);
     const wa = WEAPON_AMMO[weapon]; if (wa) add(wa[0], between(wa[1], wa[2]));
   }

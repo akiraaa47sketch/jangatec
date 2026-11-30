@@ -165,7 +165,7 @@ export class EnemyNet {
         const dmg = Math.min(200, +m.dmg || 0), src = String(m.src || 'Inimigo').slice(0, 30);
         const att = E.byId(m.eid) || { body: { pos: new THREE.Vector3(+m.ex || 0, G.player.body.pos.y, +m.ez || 0) }, def: { nome: src }, yaw: 0, m: {} };
         if (m.k === 'kick') G.melee.incomingKick(att, dmg);
-        else if (m.k === 'melee') G.melee.incoming(dmg, src, att, !!m.h);
+        else if (m.k === 'melee') G.melee.incoming(dmg, src, att, !!m.h, !!m.u);
         else G.survival.damage(dmg, src, m.k === 'shot' ? 'bala' : null);
         break;
       }

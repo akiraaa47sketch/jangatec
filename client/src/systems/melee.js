@@ -35,22 +35,42 @@ export const MELEE = {
 };
 
 // Repertório por tipo: wind = aviso (s), hits = golpes seguidos, heavy = pancada pesada.
+// Golpes elaborados:
+//   seq: [aviso do 2º, do 3º…] — combo com ritmo quebrado (um golpe rápido, uma pausa, outro rápido)
+//   last: o último golpe do combo vira pancada pesada
+//   feint: segura o braço armado esse tempo antes de soltar (golpe ATRASADO: quem defende cedo erra o parry)
+//   dash: começa de longe (até alcance + dash m) e avança correndo durante o aviso (investida)
+//   sweep: giro de 360° — acerta mesmo de lado/costas
+//   unblock: IMBLOQUEÁVEL (aviso roxo ⚠): defender = guarda quebrada; só esquivando
+//   shock: a pancada em área solta onda de choque no chão
 const MOVES = {
-  melee: [{ wind: 0.36, mult: 1, w: 3 }, { wind: 0.3, mult: 0.85, hits: 2, w: 2 }, { wind: 0.62, mult: 1.9, heavy: true, w: 1 }, { wind: 0.42, mult: 0.5, kick: true, w: 1 }],
-  rapido: [{ wind: 0.24, mult: 0.8, hits: 3, w: 3 }, { wind: 0.36, mult: 1.3, w: 1 }],
-  pesado: [{ wind: 0.75, mult: 1.6, heavy: true, aoe: 3.0, w: 2 }, { wind: 0.42, mult: 0.9, w: 1 }, { wind: 0.5, mult: 0.6, kick: true, w: 1 }],
-  escafandrista: [{ wind: 0.75, mult: 1.5, heavy: true, aoe: 3.2, w: 2 }, { wind: 0.45, mult: 0.9, hits: 2, w: 2 }, { wind: 0.5, mult: 0.6, kick: true, w: 1 }],
-  lanceiro: [{ wind: 0.45, mult: 1, w: 3 }, { wind: 0.35, mult: 0.8, hits: 2, w: 2 }, { wind: 0.7, mult: 1.6, heavy: true, w: 1 }], // estocadas de longe
-  esquivo: [{ wind: 0.26, mult: 0.9, hits: 2, w: 3 }, { wind: 0.4, mult: 0.5, kick: true, w: 1 }],
-  duelista: [{ wind: 0.3, mult: 1, hits: 2, w: 3 }, { wind: 0.26, mult: 0.9, hits: 3, w: 2 }, { wind: 0.55, mult: 1.6, heavy: true, w: 1 }],
-  mutante: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.4, mult: 1.4, w: 1 }],
-  ciborgue: [{ wind: 0.8, mult: 1.7, heavy: true, aoe: 3.2, w: 2 }, { wind: 0.45, mult: 1, hits: 2, w: 2 }],
+  melee: [{ wind: 0.36, mult: 1, w: 3 }, { wind: 0.3, mult: 0.85, hits: 2, w: 2 }, { wind: 0.62, mult: 1.9, heavy: true, w: 1 }, { wind: 0.42, mult: 0.5, kick: true, w: 1 },
+    { wind: 0.62, feint: 0.28, mult: 1.1, w: 1.2 }, { wind: 0.5, dash: 3.5, mult: 1, w: 1 }],
+  rapido: [{ wind: 0.24, mult: 0.8, hits: 3, w: 3 }, { wind: 0.36, mult: 1.3, w: 1 }, { wind: 0.42, dash: 4.5, mult: 1, hits: 2, seq: [0.14], w: 2 }],
+  pesado: [{ wind: 0.75, mult: 1.6, heavy: true, aoe: 3.0, shock: true, w: 2 }, { wind: 0.42, mult: 0.9, w: 1 }, { wind: 0.5, mult: 0.6, kick: true, w: 1 },
+    { wind: 0.62, mult: 1.2, sweep: true, w: 1.5 }, { wind: 0.85, mult: 1.7, unblock: true, w: 1 }],
+  escafandrista: [ // MINI CHEFE: âncora pesada, investida de escafandro e golpes que não dá para defender
+    { wind: 0.75, mult: 1.5, heavy: true, aoe: 3.2, shock: true, w: 2 }, { wind: 0.45, mult: 0.9, hits: 3, seq: [0.3, 0.16], last: true, w: 2 },
+    { wind: 0.5, mult: 0.6, kick: true, w: 1 }, { wind: 0.7, mult: 1.3, sweep: true, w: 1.5 }, { wind: 0.9, mult: 1.9, unblock: true, aoe: 2.8, shock: true, w: 1.2 },
+    { wind: 0.65, dash: 5, mult: 1.3, w: 1.2 }, { wind: 0.85, feint: 0.4, mult: 1.6, heavy: true, w: 1 }],
+  lanceiro: [{ wind: 0.45, mult: 1, w: 3 }, { wind: 0.35, mult: 0.8, hits: 2, w: 2 }, { wind: 0.7, mult: 1.6, heavy: true, w: 1 }, // estocadas de longe
+    { wind: 0.55, dash: 4, mult: 1.25, w: 1.5 }, { wind: 0.55, mult: 0.9, sweep: true, w: 1 }],
+  esquivo: [{ wind: 0.26, mult: 0.9, hits: 2, w: 3 }, { wind: 0.4, mult: 0.5, kick: true, w: 1 }, { wind: 0.3, mult: 0.8, hits: 3, seq: [0.34, 0.12], w: 1.5 }],
+  duelista: [{ wind: 0.3, mult: 1, hits: 2, w: 3 }, { wind: 0.26, mult: 0.9, hits: 3, w: 2 }, { wind: 0.55, mult: 1.6, heavy: true, w: 1 },
+    { wind: 0.58, feint: 0.32, mult: 1.2, w: 1.5 }, { wind: 0.28, mult: 0.9, hits: 3, seq: [0.14, 0.36], last: true, w: 1.5 }, { wind: 0.45, dash: 4, mult: 1, hits: 2, seq: [0.18], w: 1 }],
+  mutante: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.4, mult: 1.4, w: 1 }, { wind: 0.4, dash: 5, mult: 1.2, w: 2 }, { wind: 0.5, mult: 1, sweep: true, w: 1 }],
+  ciborgue: [{ wind: 0.8, mult: 1.7, heavy: true, aoe: 3.2, shock: true, w: 2 }, { wind: 0.45, mult: 1, hits: 2, w: 2 }, { wind: 0.9, mult: 2, unblock: true, w: 1 }, { wind: 0.6, mult: 1.2, sweep: true, w: 1 }],
   // chefes da Leviatã: golpes próprios (as habilidades especiais ficam em bossskills.js)
-  soldador: [{ wind: 0.5, mult: 1.2, hits: 2, w: 3 }, { wind: 0.8, mult: 1.9, heavy: true, aoe: 3.2, w: 2 }, { wind: 0.45, mult: 0.7, kick: true, w: 1 }],
-  quimico: [{ wind: 0.34, mult: 0.9, hits: 3, w: 3 }, { wind: 0.4, mult: 0.6, kick: true, w: 2 }],
-  perfurador: [{ wind: 0.95, mult: 2.0, heavy: true, aoe: 3.8, w: 3 }, { wind: 0.55, mult: 1.1, hits: 2, w: 2 }],
-  faisca: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.3, mult: 1.2, hits: 2, w: 2 }, { wind: 0.55, mult: 1.7, heavy: true, w: 1 }],
-  pirata: [{ wind: 0.32, mult: 1, hits: 2, w: 3 }, { wind: 0.28, mult: 0.9, hits: 3, w: 1 }, { wind: 0.6, mult: 1.8, heavy: true, w: 1 }, { wind: 0.4, mult: 0.5, kick: true, w: 1.5 }],
+  soldador: [{ wind: 0.5, mult: 1.2, hits: 2, w: 3 }, { wind: 0.8, mult: 1.9, heavy: true, aoe: 3.2, shock: true, w: 2 }, { wind: 0.45, mult: 0.7, kick: true, w: 1 },
+    { wind: 0.45, mult: 1, hits: 4, seq: [0.2, 0.2, 0.42], last: true, w: 2 }, { wind: 0.9, mult: 2.1, unblock: true, w: 1.2 }, { wind: 0.65, mult: 1.3, sweep: true, w: 1.2 }],
+  quimico: [{ wind: 0.34, mult: 0.9, hits: 3, w: 3 }, { wind: 0.4, mult: 0.6, kick: true, w: 2 }, { wind: 0.66, feint: 0.36, mult: 1.3, w: 1.5 }, { wind: 0.55, mult: 1, sweep: true, w: 1.5 }],
+  perfurador: [{ wind: 0.95, mult: 2.0, heavy: true, aoe: 3.8, shock: true, w: 3 }, { wind: 0.55, mult: 1.1, hits: 2, w: 2 },
+    { wind: 1.0, mult: 2.4, unblock: true, w: 1.5 }, { wind: 0.75, dash: 5.5, mult: 1.5, heavy: true, w: 1.5 }, { wind: 0.8, mult: 1.4, sweep: true, w: 1.2 }],
+  faisca: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.3, mult: 1.2, hits: 2, w: 2 }, { wind: 0.55, mult: 1.7, heavy: true, w: 1 },
+    { wind: 0.36, dash: 6, mult: 1, hits: 3, seq: [0.12, 0.3], last: true, w: 2 }, { wind: 0.5, feint: 0.3, mult: 1.3, w: 1.2 }],
+  pirata: [{ wind: 0.32, mult: 1, hits: 2, w: 3 }, { wind: 0.28, mult: 0.9, hits: 3, w: 1 }, { wind: 0.6, mult: 1.8, heavy: true, w: 1 }, { wind: 0.4, mult: 0.5, kick: true, w: 1.5 },
+    { wind: 0.6, feint: 0.3, mult: 1.1, w: 1.2 }, { wind: 0.48, dash: 4, mult: 1.1, w: 1 }],
+  fantasma: [{ wind: 0.36, mult: 1, w: 3 }, { wind: 0.3, mult: 0.85, hits: 2, w: 2 }, { wind: 0.6, feint: 0.35, mult: 1.1, w: 1.5 }],
 };
 const LIGHT_POSES = ['slashR', 'slashL', 'thrust', 'uppercut'];
 const GUARD_CHANCE = { ciborgue: 0.5, mutante: 0, soldador: 0.35, quimico: 0.2, perfurador: 0.5, faisca: 0.3, lanceiro: 0.3, esquivo: 0.1, duelista: 0.45, melee: 0.4, pesado: 0.45, pirata: 0.5, rapido: 0.15, fantasma: 0.35, escafandrista: 0.35 };
@@ -381,7 +401,7 @@ export class Melee {
       if (ms.state === 'evade' && !riposte) { this.say(e.body.pos, 'DESVIOU', '#c8d2da'); continue; }
       hits++;
       // espada com espada: bater (leve) enquanto ele está atacando → as lâminas se chocam e ele se defende
-      const late = ms.state === 'strike' || (ms.state === 'windup' && ms.move && !ms.move.kick);
+      const late = (ms.state === 'strike' || (ms.state === 'windup' && ms.move && !ms.move.kick)) && !(ms.move && ms.move.unblock); // imbloqueável não choca
       if (late && front && !heavy && !riposte && !dash) {
         clashed = true;
         this.clashEnemy(e, dx / d, dz / d);
@@ -517,22 +537,29 @@ export class Melee {
         }
         return { pose: 'clash', progress: 1 - ms.t / MELEE.clash.recover, hold: true };
       case 'windup': {
-        const p = 1 - ms.t / ms.move.wind;
+        const mv = ms.move, feint = mv.feint || 0;
+        // golpe atrasado: o braço chega no alto e SEGURA (p fica em 1) até soltar
+        const p = Math.min(1, (1 - ms.t / mv.wind) * mv.wind / Math.max(0.05, mv.wind - feint));
+        if (mv.dash && ms.hit === 0) this._dashIn(e, ms.t, mv); // investida: corre até o alvo durante o aviso
         // aviso de parry: o "!" fica branco no tempo certo (um pouco antes da janela, pelo tempo de reação)
         const tgtLocal = !e.tgt || e.tgt.local !== false;
-        const cue = !ms.move.kick && tgtLocal && ms.t <= (ms.move.heavy ? MELEE.block.heavyParry : MELEE.block.parry) + MELEE.block.cueLead;
+        const cue = !ms.move.kick && !ms.move.unblock && tgtLocal && ms.t <= (ms.move.heavy ? MELEE.block.heavyParry : MELEE.block.parry) + MELEE.block.cueLead;
         if (cue && !ms.cued) { ms.cued = true; if (dist < 9) sfx.glint(e.body.pos); }
         this.setTell(e, ms.move, p, cue);
         if (ms.t <= 0) {
           ms.state = 'strike'; ms.t = 0.16; ms.hit = ms.hit || ms.move.hits || 1; ms.cued = false;
-          ms.anim = ms.move.kick ? 'kick' : ms.move.heavy ? 'slam' : LIGHT_POSES[(Math.random() * LIGHT_POSES.length) | 0];
-          if (!ms.move.kick) sfx.swing(e.body.pos, !!ms.move.heavy);
+          ms.anim = ms.move.kick ? 'kick' : ms.move.heavy ? 'slam' : ms.move.sweep ? 'spin' : ms.move.dash ? 'thrust' : LIGHT_POSES[(Math.random() * LIGHT_POSES.length) | 0];
+          if (ms.move.sweep) ms.t = 0.26; // o giro leva mais tempo
+          if (!ms.move.kick) sfx.swing(e.body.pos, !!(ms.move.heavy || ms.move.unblock));
           // investida: o golpe avança em direção ao jogador (recuar um passo não basta)
           const pp = (e.tgt && e.tgt.pos) || G.player.body.pos, dx = pp.x - e.body.pos.x, dz = pp.z - e.body.pos.z, l = Math.hypot(dx, dz) || 1;
-          if (l > 1.1) e.knock = { x: dx / l * MELEE.enemy.lunge, z: dz / l * MELEE.enemy.lunge };
+          if (l > 1.1 && !ms.move.sweep) e.knock = { x: dx / l * MELEE.enemy.lunge, z: dz / l * MELEE.enemy.lunge };
+          if (ms.move.shock && G.vfx) G.vfx.shock({ x: e.body.pos.x + dx / l * 1.2, y: e.body.pos.y, z: e.body.pos.z + dz / l * 1.2 }, ms.move.unblock ? 0xb06aff : 0xe8d2a0, (ms.move.aoe || 3) * 1.4);
+          if (ms.move.shock && G.events) G.events.shake = Math.max(G.events.shake, 0.25 * clamp(1 - dist / 12, 0, 1));
           this.enemyHit(e, ms.move, dist);
         }
-        return ms.move.kick ? { pose: 'kick', progress: p * 0.28, hold: true } : { pose: ms.move.heavy ? 'heavyWindup' : 'windup', progress: p, hold: true };
+        if (mv.kick) return { pose: 'kick', progress: p * 0.28, hold: true };
+        return { pose: mv.heavy || mv.unblock ? 'heavyWindup' : mv.sweep ? 'charge' : 'windup', progress: p, hold: !mv.dash || ms.hit > 0 };
       }
       case 'strike': {
         const p = 1 - ms.t / 0.16;
@@ -542,10 +569,16 @@ export class Melee {
         }
         if (ms.t <= 0) {
           ms.hit--;
-          if (ms.hit > 0) { ms.state = 'windup'; ms.t = 0.16; ms.move = { ...ms.move, wind: 0.16 }; } // combo: próximo golpe quase sem aviso
-          else { ms.state = 'recover'; ms.hit = 0; ms.t = ms.move.heavy ? MELEE.enemy.heavyRecover : MELEE.enemy.recover; this.setTell(e, null); }
+          if (ms.hit > 0) { // combo: próximo golpe quase sem aviso (ou no ritmo do seq) — o último pode ser pesado
+            const done = (ms.move.hits || 1) - ms.hit, base = ms.base || ms.move;
+            ms.base = base;
+            const gap = base.seq ? base.seq[Math.min(base.seq.length - 1, done - 1)] : 0.16, last = ms.hit === 1 && base.last;
+            ms.state = 'windup'; ms.t = gap * (e.enraged ? 0.85 : 1);
+            ms.move = { ...base, wind: ms.t, feint: 0, dash: 0, heavy: base.heavy || last, mult: base.mult * (last ? 1.5 : 1), aoe: last ? 0 : base.aoe, shock: last ? false : base.shock };
+          }
+          else { ms.state = 'recover'; ms.hit = 0; ms.base = null; ms.t = (ms.move.heavy || ms.move.unblock ? MELEE.enemy.heavyRecover : MELEE.enemy.recover) * (ms.move.sweep ? 1.3 : 1); this.setTell(e, null); }
         }
-        return { pose: ms.anim || 'slashR', progress: p, hold: true };
+        return { pose: ms.anim || 'slashR', progress: ms.anim === 'spin' ? 1 - ms.t / 0.26 : p, hold: true };
       }
       case 'evade':
         if (ms.t <= 0) ms.state = 'idle';
@@ -588,31 +621,49 @@ export class Melee {
     // ataque em conjunto (diretor de combate): por um instante 2 podem atacar juntos, sem o respiro entre eles
     const gang = this.gang && performance.now() < (this.gang[key] || 0);
     const free = ms.token || (gang ? busy < 2 : busy < MELEE.tokens && performance.now() >= (this.gapUntil || 0));
-    if (!pl.dead && !pl.downed && dist < def.range + 0.4 && e.cd <= 0 && e.los !== false && e.engaged !== false && free) {
-      // contra quem fica só defendendo, o chute fica bem mais provável
-      const moves = MOVES[e.type] || MOVES.melee, wOf = (m) => m.w * (m.kick && (mine ? this.blocking : pl.guard) ? 4 : 1), total = moves.reduce((s, m) => s + wOf(m), 0);
+    const all = MOVES[e.type] || MOVES.melee, near = dist < def.range + 0.4;
+    // longe demais para o golpe normal, mas no alcance de uma investida?
+    const moves = near ? all : all.filter((m) => m.dash && dist < def.range + m.dash);
+    if (!pl.dead && !pl.downed && moves.length && e.cd <= 0 && e.los !== false && e.engaged !== false && free) {
+      // contra quem fica só defendendo, o chute e o golpe imbloqueável ficam bem mais prováveis
+      const turtle = mine ? this.blocking : pl.guard;
+      const wOf = (m) => m.w * ((m.kick || m.unblock) && turtle ? 4 : 1) * (m.dash && near ? 0.35 : 1), total = moves.reduce((s, m) => s + wOf(m), 0);
       let r = Math.random() * total, move = moves[0];
       for (const m of moves) { r -= wOf(m); if (r <= 0) { move = m; break; } }
-      ms.state = 'windup'; ms.t = move.wind; ms.move = move; ms.hit = 0; ms.token = true; this.tokens.add(e);
-      return { pose: move.heavy ? 'heavyWindup' : move.kick ? 'kick' : 'windup', progress: 0, hold: true };
+      if (e.enraged) move = { ...move, wind: move.wind * 0.82, hits: move.hits ? move.hits + 1 : move.heavy || move.unblock ? 1 : 2, seq: move.seq ? [...move.seq, 0.16] : move.seq }; // fúria: mais rápido e um golpe a mais
+      ms.state = 'windup'; ms.t = move.wind; ms.move = move; ms.base = null; ms.hit = 0; ms.token = true; this.tokens.add(e);
+      if (move.unblock && mine && dist < 10) this.say(e.body.pos, 'IMBLOQUEÁVEL', '#c88aff');
+      return { pose: move.heavy || move.unblock ? 'heavyWindup' : move.kick ? 'kick' : 'windup', progress: 0, hold: !move.dash };
     }
     return null; // segue a IA normal (perseguir/rodear)
+  }
+
+  // Investida: na 2ª metade do aviso o inimigo dispara em direção ao alvo e chega no alcance do golpe.
+  _dashIn(e, remain, mv) {
+    if (remain > mv.wind * 0.55) return;
+    const T = e.tgt || this.G.enemies.localT, pp = T.pos || this.G.player.body.pos, p = e.body.pos;
+    const dx = pp.x - p.x, dz = pp.z - p.z, l = Math.hypot(dx, dz) || 1, gap = l - e.def.range * 0.75 - (e.def.hitR || 0);
+    if (gap <= 0) { e.knock = null; return; }
+    const v = clamp(gap / Math.max(0.08, remain), 0, 15);
+    e.knock = { x: dx / l * v, z: dz / l * v };
+    e.yaw = Math.atan2(dx, dz);
+    if (this.G.vfx && Math.random() < 0.5 && e.body.grounded !== false) this.G.vfx.dust(p, 2, 0xcbbf9e, 1.5);
   }
 
   enemyHit(e, move, dist) {
     const G = this.G, T = e.tgt || G.enemies.localT, pl = T, pp = T.pos || G.player.body.pos, p = e.body.pos;
     const d = Math.hypot(pp.x - p.x, pp.z - p.z);
-    const reach = move.aoe || e.def.range + 0.5;
+    const reach = move.aoe || e.def.range + (move.sweep ? 0.9 : move.dash ? 1 : 0.5);
     if (pl.dead || pl.downed || d > reach || Math.abs(pp.y - p.y) > 1.8) { this.say(e.body.pos, 'ERROU', '#c8d2da'); return; }
     if (G.colliders.segmentBlocked(p.x, p.y + 1.0, p.z, pp.x, pp.y + 1.0, pp.z)) { this.say(e.body.pos, 'ERROU', '#c8d2da'); return; } // parede no meio
     // golpe direcional: só acerta quem está na frente (exceto a pancada em área)
-    if (!move.aoe && d > 0.6 && ((pp.x - p.x) * Math.sin(e.yaw) + (pp.z - p.z) * Math.cos(e.yaw)) / d < 0.25) { this.say(e.body.pos, 'ERROU', '#c8d2da'); return; }
+    if (!move.aoe && !move.sweep && d > 0.6 && ((pp.x - p.x) * Math.sin(e.yaw) + (pp.z - p.z) * Math.cos(e.yaw)) / d < 0.25) { this.say(e.body.pos, 'ERROU', '#c8d2da'); return; }
     if (T.local === false) { // aliado: ele recebe o golpe e se defende (bloqueio/parry/esquiva) do lado dele
-      G.enemies.hurt(T, e.def.dmg * move.mult, e.def.nome, e, { k: move.kick ? 'kick' : 'melee', h: move.heavy ? 1 : 0 });
+      G.enemies.hurt(T, e.def.dmg * move.mult, e.def.nome, e, { k: move.kick ? 'kick' : 'melee', h: move.heavy ? 1 : 0, u: move.unblock ? 1 : 0 });
       return;
     }
     if (move.kick) { this.incomingKick(e, e.def.dmg * move.mult); return; }
-    this.incoming(e.def.dmg * move.mult, e.def.nome, e, !!move.heavy);
+    this.incoming(e.def.dmg * move.mult, e.def.nome, e, !!move.heavy, !!move.unblock);
   }
 
   // Esquiva que pegou o golpe no comecinho dela: câmera lenta + contra-ataque liberado.
@@ -649,9 +700,15 @@ export class Melee {
   }
 
   // Dano corpo a corpo chegando no jogador: esquiva, parry, bloqueio ou dano cheio.
-  incoming(dmg, source, attacker, heavy) {
+  incoming(dmg, source, attacker, heavy, unblock = false) {
     const G = this.G, pl = G.player, pp = pl.body.pos;
     if (this.iframes > 0) { if (attacker) this.dodged(attacker); else this.say(pp, 'ESQUIVOU', '#8fffb0'); return; }
+    if (unblock && this.blocking) { // imbloqueável: a defesa não segura — guarda quebrada e dano cheio
+      this.stunT = 0.8; this.blocking = false; this.spend(30);
+      this.say(pp, 'GUARDA QUEBRADA', '#c88aff', true);
+      sfx.guardBreak(pp);
+      this.blocking = false;
+    }
     if (this.blocking && attacker) {
       const [fx, fz] = pl.forward(), ax = attacker.body.pos.x - pp.x, az = attacker.body.pos.z - pp.z, l = Math.hypot(ax, az) || 1;
       if ((ax * fx + az * fz) / l > MELEE.block.arc) {
@@ -700,7 +757,7 @@ export class Melee {
     G.survival.damage(dmg, source);
     sfx.hit(pp, heavy);
     this.breakChain();
-    if (heavy) { // pancada pesada empurra o jogador
+    if (heavy || unblock) { // pancada pesada empurra o jogador
       const ax = pp.x - attacker.body.pos.x, az = pp.z - attacker.body.pos.z, l = Math.hypot(ax, az) || 1;
       pl.body.vel.x += ax / l * 6; pl.body.vel.z += az / l * 6; pl.body.vel.y = 4; pl.body.grounded = false;
     }
@@ -716,10 +773,11 @@ export class Melee {
     }
     if (!move) { e.tell.visible = false; for (const m of e.gloveMats) m.emissive && m.emissive.setRGB(0, 0, 0); return; }
     e.tell.visible = true;
-    e.tell.material.map = move.kick ? bang('✋', '#5cc8ff') : cue ? bang(move.heavy ? '!!' : '!', '#ffffff') : bang(move.heavy ? '!!' : '!', move.heavy ? '#ffd23f' : '#ff3b2b');
+    if (move.unblock) cue = false; // imbloqueável não tem parry: o aviso fica roxo até o fim
+    e.tell.material.map = move.unblock ? bang('⚠', '#c070ff') : move.kick ? bang('✋', '#5cc8ff') : cue ? bang(move.heavy ? '!!' : '!', '#ffffff') : bang(move.heavy ? '!!' : '!', move.heavy ? '#ffd23f' : '#ff3b2b');
     e.tell.scale.setScalar(cue ? 0.44 : 0.26 + p * 0.1 + Math.sin(p * 30) * 0.02); // agora! = branco e maior
     const k = 0.3 + p * 0.9;
-    for (const m of e.gloveMats) if (m.emissive) { if (move.kick) m.emissive.setRGB(0, k * 0.5, k); else if (cue) m.emissive.setRGB(1.4, 1.3, 1.1); else m.emissive.setRGB(k, move.heavy ? k * 0.75 : k * 0.08, 0); }
+    for (const m of e.gloveMats) if (m.emissive) { if (move.unblock) m.emissive.setRGB(k * 0.7, 0, k * 1.2); else if (move.kick) m.emissive.setRGB(0, k * 0.5, k); else if (cue) m.emissive.setRGB(1.4, 1.3, 1.1); else m.emissive.setRGB(k, move.heavy ? k * 0.75 : k * 0.08, 0); }
   }
 
   updateStars(e, dt, on) {

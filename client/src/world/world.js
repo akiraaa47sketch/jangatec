@@ -149,6 +149,7 @@ export const PROPS = {
 };
 // achados do fundo do mar: o mesmo prop, mas já nasce deitado na areia (afunda)
 const FIND_PROPS = { canhao: { ...PROPS.canhao, sinks: true }, canhao_ferro: { ...PROPS.canhao_ferro, sinks: true }, gancho: { ...PROPS.torreta, sinks: true } };
+export const ISLAND_CANNON_CHANCE = 0.2;
 const FIND_PROP_KIND = { canhao: 'canhao', canhao_ferro: 'canhao_ferro', gancho: 'torreta' };
 
 export class World {
@@ -344,6 +345,7 @@ export class World {
           `i${cx},${cz}`, ox + (r() - 0.5) * 30, oz + (r() - 0.5) * 30, r, starterIsland
         );
         if (starterIsland) this.addStarterDeckParts(ch);
+        else this.makeIslandCannon(ch, cx, cz);
       }
     }
     const n = 1 + ((r() * 3) | 0); // mar escasso: 1–3 destroços por chunk (era 4–7)
@@ -1003,6 +1005,19 @@ export class World {
     if (isl.hill) { const i = this.hills.indexOf(isl.hill); if (i >= 0) this.hills.splice(i, 1); }
     G.enemies.removeIsland(isl);
     if (G.siege) G.siege.removeIsland(isl);
+  }
+
+  // CANHÃO NA ILHA: 20% das ilhas (menos a inicial) têm UM canhão improvisado jogado perto do
+  // acampamento — prop físico como os do fundo do mar (pegue com E, carregue e solde na jangada).
+  // RNG próprio: não mexe no resto da geração.
+  makeIslandCannon(ch, cx, cz) {
+    const isl = ch.island, r = mulberry32(hash2(this.seed ^ 0x6a09e667, cx, cz));
+    if (r() >= ISLAND_CANNON_CHANCE) return;
+    const a = r() * 6.28, d = 2.6 + r() * 1.5, [sx, sz] = isl.siteCenter || [0, 0];
+    const x = isl.x + sx + Math.cos(a) * d, z = isl.z + sz + Math.sin(a) * d, id = `g${cx},${cz}`;
+    this.spawnDebris(ch, id, PROPS.canhao, x, z, r, isl.maxGround + 0.9);
+    const obj = this.physObjects.find((o) => o.id === id);
+    if (obj) obj.prop = 'canhao';
   }
 
   // Canhões e torreta-arpão jogados no fundo do mar: props físicos de verdade, deitados na areia.
