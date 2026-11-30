@@ -5,6 +5,14 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.44', versao: 'v0.44', data: '30/11/2026', titulo: 'Mouse preso no jogo e braços lisos',
+    destaques: [
+      { tag: 'PC', titulo: 'O mouse não escapa mais', texto: 'Quando o navegador soltava o mouse (Esc, Alt+Tab, fechar um menu pelo teclado), o jogo ficava num modo em que o **cursor andava solto no meio da tela e saía da janela**. Agora aparece **"Clique para voltar ao jogo"** e o clique prende o mouse de novo (esse clique não ataca). Também ignora os "pulos" gigantes de câmera que alguns navegadores mandam ao prender/soltar o mouse, e usa o movimento cru do mouse (sem aceleração) quando o navegador deixa.' },
+      { tag: '1ª pessoa', titulo: 'Braços lisos', texto: 'Os braços eram dois cilindros de poucos lados com uma bolinha no cotovelo. Agora cada braço é **um tubo liso só**, que dobra **arredondado** no cotovelo e afina do ombro até o pulso (com um pouco de volume no antebraço).' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.43', versao: 'v0.43', data: '30/11/2026', titulo: 'Duelos de espada pirata e ondas consertadas',
     destaques: [
       { tag: 'Duelo', titulo: 'Postura e execução', texto: 'Cada inimigo tem uma **barra de postura** em cima da cabeça. Ela enche quando ele **defende**, quando as **lâminas se chocam**, com **parry** e com **chute**. Encheu = **POSTURA QUEBRADA**: aparece **EXECUTAR!** e o próximo golpe é um golpe de misericórdia em câmera lenta (mata os comuns; arranca um bom pedaço dos chefes).' },
