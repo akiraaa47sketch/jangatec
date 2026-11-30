@@ -5,6 +5,19 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.40', versao: 'v0.40', data: '30/11/2026', titulo: 'Combate corpo a corpo: mais impacto, parry e contra-ataque',
+    destaques: [
+      { tag: 'Parry', titulo: 'O "!" fica BRANCO na hora certa', texto: 'Quando o golpe do inimigo está chegando, o aviso **fica branco, cresce e dá um brilho sonoro** — defenda nesse instante. A janela ficou um pouco maior, mas **apertar a defesa sem parar** (spam) trava o parry por um instante.' },
+      { tag: 'Riposta', titulo: 'Contra-ataque depois do parry', texto: 'Parry certo = **câmera lenta** e aparece **CONTRA-ATAQUE!** perto da mira: o próximo clique vira uma **estocada devastadora** (~3× o dano) que avança até o inimigo e o derruba. A **esquiva perfeita** (esquivar no último instante) também libera o contra-ataque.' },
+      { tag: 'Impacto', titulo: 'Golpes que pesam', texto: 'A arma deixa um **rastro** no corte, o inimigo pisca **branco** no acerto, sai um **jato de faíscas na direção do golpe** e a câmera dá um **tranco para o lado do corte** (o FOV fecha nos golpes fortes). Animações em 1ª pessoa com preparação maior e corte bem mais rápido.' },
+    ],
+    secoes: [
+      { icone: '⚔', nome: 'Golpes', itens: ['**Investida:** atacar logo depois da esquiva dá uma estocada que avança e não é interrompida pelo choque de lâminas.', '**Combo:** acertos seguidos sem apanhar sobem o contador (2×, 3×…) e dão **+2% de dano por acerto** (até +20%). Levou dano, zera.', 'Hit-stop proporcional à força do golpe (e um pouco maior ao acertar vários de uma vez).', 'Matar com o pesado ou com o final do combo dá uma câmera lenta curtinha.'] },
+      { icone: '🛡', nome: 'Defesa', itens: ['Parry: janela de 0,22 s (0,16 s contra o pesado "!!"); o inimigo fica atordoado por mais tempo.', 'Parry contra o pesado = **PARRY PERFEITO**, com câmera lenta maior.'] },
+      { icone: '🎥', nome: 'Câmera e efeitos', itens: ['Rastro da arma também na 3ª pessoa.', 'O tranco de câmera segue a opção **Gráficos → Tremor**.'] },
+    ],
+  },
+  {
     id: '0.39', versao: 'v0.39', data: '27/11/2026', titulo: 'Recargas arrumadas: pistola e escopeta',
     destaques: [
       { tag: 'Escopeta', titulo: 'Cartucho por cartucho, de verdade', texto: 'Na recarga o personagem **deita a escopeta de lado**, pega o cartucho no cinto e **encaixa na janela embaixo da culatra**, empurrando para dentro do tubo — dá para ver cada cartucho entrando. No fim a arma volta de pé e bombeia.' },

@@ -343,12 +343,12 @@ export class Enemies {
       const p = e.body.pos; G.vfx.hit({ x: p.x, y: p.y + 1.1 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333, n >= 25);
     }
     if (e.replica) { // inimigo de outro jogador (host): o acerto vai para ele decidir
-      e.hp -= n; e.hitT = 0.22; this.react(e, n, by);
+      e.hp -= n; e.hitT = 0.22; e.whiteT = 0.07; this.react(e, n, by);
       G.net.send({ t: 'ehit', id: e.id, n: Math.round(n) });
       return;
     }
     e.hp -= n;
-    e.hitT = 0.22;
+    e.hitT = 0.22; e.whiteT = 0.07; // clarão branco no instante do acerto, depois o vermelho
     this.react(e, n, by);
     if (!e.pirate && !e.def.mortar && e.state !== 'chase' && e.state !== 'attack') this.alert(e); // levou tiro: ele e o grupo percebem
     if (e.hp <= 0) {
@@ -576,8 +576,8 @@ export class Enemies {
   _animateHit(e, dt) {
     if (e.hitT > 0 || e.hitGlow) {
       e.hitT = Math.max(0, e.hitT - dt);
-      const k = e.hitT / 0.22;
-      for (const m of e.mats) if (m.emissive) { if (m.userData.ghost && k <= 0) m.emissive.setHex(0x1a6a5a); else m.emissive.setRGB(0.9 * k, 0.1 * k, 0.05 * k); }
+      const k = e.hitT / 0.22, wk = e.whiteT > 0 ? Math.max(0, (e.whiteT -= dt) / 0.07) * 1.3 : 0;
+      for (const m of e.mats) if (m.emissive) { if (m.userData.ghost && k <= 0) m.emissive.setHex(0x1a6a5a); else m.emissive.setRGB(0.9 * k + wk, 0.1 * k + wk, 0.05 * k + wk); }
       e.hitGlow = k > 0;
     }
     const pill = e.mesh.userData.pill;

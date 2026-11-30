@@ -78,6 +78,17 @@ export const sfx = {
   clash(pos) { metal(pos, 920, 0.9, 0.9); },          // espada com espada
   parry(pos) { metal(pos, 1300, 1, 1.4); tone(ctx.currentTime, 2600, 0.6, 0.06, bus(pos, 1) || out); },
   block(pos) { metal(pos, 640, 0.7, 0.35); },
+  // aviso de parry: brilho curto e agudo na hora certa de defender
+  glint(pos) { const b = bus(pos, 0.35, 14); if (!b) return; const t = ctx.currentTime; tone(t, 3100, 0.09, 0.25, b, 'triangle', 1.05); tone(t, 4650, 0.06, 0.12, b, 'sine'); },
+  // riposta / golpe de misericórdia: pancada grave + lâmina rasgando
+  riposte(pos) {
+    const b = bus(pos, 1); if (!b) return;
+    const t = ctx.currentTime;
+    tone(t, 70, 0.32, 1, b, 'sine', 0.45); tone(t, 160, 0.16, 0.5, b, 'triangle', 0.5);
+    noise(t, 0.22, 'lowpass', 3200, 400, 0.8, 0.8, b); noise(t + 0.02, 0.18, 'bandpass', 2600, 900, 1.4, 0.4, b);
+  },
+  // esquiva perfeita: "vush" grave passando rente
+  perfectDodge(pos) { const b = bus(pos, 0.6); if (!b) return; const t = ctx.currentTime; noise(t, 0.35, 'bandpass', 2400, 500, 2, 0.7, b); tone(t, 900, 0.3, 0.08, b, 'sine', 0.5); },
   hit(pos, heavy = false) { // lâmina na carne / pancada
     const b = bus(pos, heavy ? 0.9 : 0.65); if (!b) return;
     const t = ctx.currentTime;
