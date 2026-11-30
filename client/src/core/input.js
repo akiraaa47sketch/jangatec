@@ -1,5 +1,7 @@
-// Teclado + mouse. Usa pointer lock; se o navegador recusar, cai em "freeLook"
-// (mouse move a câmera sem travar) e as setas também giram a câmera.
+// Teclado + mouse. Usa pointer lock (mouse preso no jogo). Se a trava cair (Esc, Alt+Tab, menu fechado
+// fora de um clique, navegador recusou), NÃO cai mais no "freeLook" de vez — era isso que deixava o
+// cursor solto no meio da tela e saindo da janela. Agora aparece "Clique para voltar ao jogo" e o
+// próximo clique trava de novo. freeLook fica só para o celular (sem mouse).
 // Botões do mouse entram no mesmo conjunto das teclas como Mouse0..Mouse4, então qualquer ação
 // pode usar mouse ou teclado (veja keybinds.js). mouse.left/right seguem as ações atacar/mirar.
 import { binds } from './keybinds.js';
@@ -14,7 +16,7 @@ export class Input {
     this.locked = false;
     this.freeLook = false;
     this.cursorMode = false;
-    this.enabled = false;
+    this._enabled = false;
 
     addEventListener('keydown', (e) => {
       if (!this.enabled || e.target.tagName === 'INPUT') return;
@@ -32,15 +34,18 @@ export class Input {
         this.cursor.dx += dx;
         this.cursor.dy += dy;
       } else if (this.locked || this.freeLook) {
-        this.mouse.dx += e.movementX || 0;
-        this.mouse.dy += e.movementY || 0;
+        const mx = e.movementX || 0, my = e.movementY || 0;
+        // alguns navegadores mandam um pulo gigante logo ao travar/destravar: ignora (a câmera "teleportava")
+        if (Math.abs(mx) > 400 || Math.abs(my) > 400) return;
+        this.mouse.dx += mx;
+        this.mouse.dy += my;
       }
     });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       this.cursor.x = e.clientX;
       this.cursor.y = e.clientY;
-      if (!this.cursorMode && !this.locked && !this.freeLook) { this.requestLock(); return; }
+      if (!this.cursorMode && !this.locked && !this.freeLook) { this.requestLock(); return; } // clique só re-trava (não ataca)
       if (e.button === 1) e.preventDefault(); // botão do meio não faz auto-scroll
       this.press('Mouse' + e.button, false);
     });
@@ -48,8 +53,30 @@ export class Input {
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { this.mouse.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
-    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
-    document.addEventListener('pointerlockerror', () => { this.freeLook = true; });
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+      if (this.locked) { this.mouse.dx = this.mouse.dy = 0; this.lockFails = 0; }
+      this.syncResume();
+    });
+    document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; this.syncResume(); });
+    addEventListener('blur', () => this.syncResume());
+    // aviso "clique para voltar": o próprio aviso (e qualquer clique no jogo) trava o mouse de novo
+    this.resumeEl = document.createElement('button');
+    this.resumeEl.id = 'lockResume'; this.resumeEl.type = 'button'; this.resumeEl.hidden = true;
+    this.resumeEl.innerHTML = '<b>Clique para voltar ao jogo</b><span>o mouse fica preso na tela · Esc solta</span>';
+    this.resumeEl.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.requestLock(); });
+    document.body.appendChild(this.resumeEl);
+  }
+  get enabled() { return this._enabled; }
+  set enabled(v) { this._enabled = !!v; this.syncResume(); }
+  // mostra o aviso quando o jogo está rodando, sem menu aberto e o mouse não está preso
+  syncResume() {
+    if (!this.resumeEl) return;
+    const want = this.enabled && !this.cursorMode && !this.freeLook && !this.locked && !this.capture;
+    clearTimeout(this._resumeT);
+    if (!want) { this.resumeEl.hidden = true; return; }
+    // espera um instante: fechar um menu pede a trava de volta e ela pode chegar logo em seguida
+    this._resumeT = setTimeout(() => { this.resumeEl.hidden = !(this.enabled && !this.cursorMode && !this.freeLook && !this.locked && !this.capture); }, 250);
   }
   setCursorMode(enabled) {
     this.cursorMode = enabled;
@@ -59,13 +86,20 @@ export class Input {
     } else if (this.enabled) {
       this.requestLock();
     }
+    this.syncResume();
   }
   requestLock() {
-    if (this.cursorMode) return;
+    if (this.cursorMode || this.freeLook || this.locked) return;
+    const fail = () => { this.lockFails = (this.lockFails || 0) + 1; this.syncResume(); };
     try {
-      const p = this.canvas.requestPointerLock();
-      if (p && p.catch) p.catch(() => { this.freeLook = true; });
-    } catch { this.freeLook = true; }
+      // movimento "cru" (sem aceleração do sistema) quando o navegador deixa; senão o normal
+      let p = this.canvas.requestPointerLock({ unadjustedMovement: true });
+      if (p && p.catch) p.catch((err) => {
+        if (err && err.name === 'NotSupportedError') {
+          try { const q = this.canvas.requestPointerLock(); if (q && q.catch) q.catch(fail); } catch { fail(); }
+        } else fail();
+      });
+    } catch { try { this.canvas.requestPointerLock(); } catch { fail(); } }
   }
   press(code, repeat) {
     if (!repeat) this.pressed.add(code);

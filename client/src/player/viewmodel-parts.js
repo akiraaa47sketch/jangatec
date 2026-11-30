@@ -170,33 +170,79 @@ export function setGloveColor(hex) {
 // ---------- braço com IK de dois ossos ----------
 const ARM = { upper: 0.36, fore: 0.33 };
 const _d = new THREE.Vector3(), _dir = new THREE.Vector3(), _pp = new THREE.Vector3();
-const _e = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _y = new THREE.Vector3(0, 1, 0);
-
-function limb(rTop, rBottom, mat, seg = 7) {
-  const g = new THREE.CylinderGeometry(rTop, rBottom, 1, seg);
-  g.rotateX(Math.PI / 2);      // topo -> +Z
-  g.translate(0, 0, 0.5);      // ocupa z de 0 a 1
-  return new THREE.Mesh(g, mat);
-}
-function place(mesh, from, to) {
-  _d.subVectors(to, from);
-  const len = Math.max(1e-4, _d.length());
-  mesh.position.copy(from);
-  mesh.quaternion.setFromUnitVectors(_z, _d.multiplyScalar(1 / len));
-  mesh.scale.set(1, 1, len);
-}
+const _e = new THREE.Vector3();
 
 const WRIST_MAX = 0.8; // ~45°: dobra máxima do pulso antes de o cotovelo acompanhar
 const _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+// Braço LISO: um tubo só (sem emenda nem bolinha no cotovelo) que se dobra numa curva arredondada.
+// A linha central sai do ombro, faz uma curva suave no cotovelo e vai até o pulso; a espessura afina
+// do ombro para o pulso com um leve volume no antebraço. Os vértices são refeitos a cada quadro (é
+// pouca coisa: ~650 vértices por braço) com referencial "transportado" ao longo da curva (sem torcer).
+const ARM_RAD = 18, ARM_LEN = 40, ELBOW_R = 0.075;
+function armRadius(u, uE) { // u: 0 ombro → 1 pulso; uE: onde fica o cotovelo
+  if (u < uE) { const k = u / uE; return 0.0235 - 0.004 * k + 0.0012 * Math.sin(k * Math.PI); } // braço: afina até o cotovelo
+  const k = (u - uE) / (1 - uE);
+  return 0.0195 + 0.0022 * Math.sin(Math.min(1, k * 1.6) * Math.PI) * (1 - k) - 0.0035 * k; // antebraço: volume perto do cotovelo, afina no pulso
+}
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3(), _bn = new THREE.Vector3(), _pt = new THREE.Vector3();
 export function buildArm() {
   const root = new THREE.Group();
-  // bracinhos de tubo da pílula (finos e escuros); manga e punho somem dentro da luva
-  const upper = limb(0.019, 0.019, MAT.tube, 12);
-  const fore = limb(0.018, 0.019, MAT.tube, 12);
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), MAT.tube);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.001, 0.001, 0.001, 3), MAT.tube); cuff.visible = false;
-  const sleeve = limb(0.001, 0.001, MAT.tube, 3); sleeve.visible = false;
-  add(root, upper, fore, elbow, cuff, sleeve);
+  const nV = (ARM_LEN + 1) * (ARM_RAD + 1);
+  const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), idx = [];
+  for (let i = 0; i < ARM_LEN; i++) for (let j = 0; j < ARM_RAD; j++) {
+    const a = i * (ARM_RAD + 1) + j, b = a + ARM_RAD + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, MAT.tube);
+  mesh.frustumCulled = false;
+  root.add(mesh);
+  const C = Array.from({ length: ARM_LEN + 1 }, () => new THREE.Vector3());
+
+  // linha central: reta ombro→A, curva (Bézier quadrática A–cotovelo–B), reta B→pulso
+  function centerline(S, E, W) {
+    const l1 = S.distanceTo(E), l2 = E.distanceTo(W);
+    const r = Math.min(ELBOW_R, l1 * 0.45, l2 * 0.45);
+    _a.subVectors(S, E).normalize().multiplyScalar(r).add(E); // A: um pouco antes do cotovelo
+    _b.subVectors(W, E).normalize().multiplyScalar(r).add(E); // B: um pouco depois
+    const s1 = l1 - r, s2 = l2 - r, sb = r * 1.6, tot = s1 + sb + s2;
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const d = (i / ARM_LEN) * tot;
+      if (d <= s1) C[i].lerpVectors(S, _a, s1 > 0 ? d / s1 : 1);
+      else if (d <= s1 + sb) {
+        const k = (d - s1) / sb, m = 1 - k;
+        C[i].copy(_a).multiplyScalar(m * m).addScaledVector(E, 2 * m * k).addScaledVector(_b, k * k);
+      } else C[i].lerpVectors(_b, W, s2 > 0 ? (d - s1 - sb) / s2 : 1);
+    }
+    return (s1 + sb * 0.5) / tot; // posição (0..1) do cotovelo ao longo do braço
+  }
+  function deform(S, E, W, pole) {
+    const uE = centerline(S, E, W);
+    // referencial inicial: normal apontando para o lado do cotovelo (pole), depois transportado
+    _t.subVectors(C[1], C[0]).normalize();
+    _n.copy(pole).addScaledVector(_t, -pole.dot(_t));
+    if (_n.lengthSq() < 1e-6) _n.set(0, 1, 0).addScaledVector(_t, -_t.y);
+    _n.normalize();
+    let k = 0;
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const prev = C[Math.max(0, i - 1)], next = C[Math.min(ARM_LEN, i + 1)];
+      _pt.subVectors(next, prev).normalize();
+      _n.addScaledVector(_pt, -_n.dot(_pt)).normalize(); // transporte paralelo (sem torção)
+      _bn.crossVectors(_pt, _n);
+      const rad = armRadius(i / ARM_LEN, uE), c = C[i];
+      for (let j = 0; j <= ARM_RAD; j++) {
+        const ang = (j / ARM_RAD) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+        const nx = _n.x * cs + _bn.x * sn, ny = _n.y * cs + _bn.y * sn, nz = _n.z * cs + _bn.z * sn;
+        nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
+        pos[k] = c.x + nx * rad; pos[k + 1] = c.y + ny * rad; pos[k + 2] = c.z + nz * rad;
+        k += 3;
+      }
+    }
+    geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
+  }
 
   // S = ombro, W = punho (ambos no espaço do viewmodel), pole = para onde o cotovelo aponta.
   // back (opcional) = direção "para trás" da mão (do pulso para o antebraço). O pulso de verdade
@@ -224,15 +270,10 @@ export function buildArm() {
         _e.copy(W).addScaledVector(_d, b);
       }
     }
-    place(upper, S, _e);
-    place(fore, _e, W);
-    elbow.position.copy(_e);
-    // manga da camisa cobrindo o ombro e punho enfaixado
-    _d.subVectors(_e, S).multiplyScalar(0.55).add(S);
-    place(sleeve, S, _d);
+    // o tubo entra um pouquinho na luva (não aparece fresta no pulso)
     _d.subVectors(W, _e).normalize();
-    cuff.position.copy(W).addScaledVector(_d, -0.03);
-    cuff.quaternion.setFromUnitVectors(_y, _d);
+    _bn.copy(W).addScaledVector(_d, 0.02);
+    deform(S, _e, _bn, _pp);
   }
   return { root, solve };
 }
