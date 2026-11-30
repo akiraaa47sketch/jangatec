@@ -5,6 +5,19 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.43', versao: 'v0.43', data: '30/11/2026', titulo: 'Duelos de espada pirata e ondas consertadas',
+    destaques: [
+      { tag: 'Duelo', titulo: 'Postura e execução', texto: 'Cada inimigo tem uma **barra de postura** em cima da cabeça. Ela enche quando ele **defende**, quando as **lâminas se chocam**, com **parry** e com **chute**. Encheu = **POSTURA QUEBRADA**: aparece **EXECUTAR!** e o próximo golpe é um golpe de misericórdia em câmera lenta (mata os comuns; arranca um bom pedaço dos chefes).' },
+      { tag: 'Duelo', titulo: 'Travamento de lâminas', texto: 'Às vezes o choque de espadas vira um **cabo de força**: os dois ficam cara a cara empurrando. **Aperte atacar sem parar** para vencer — ele cambaleia e pode **perder a arma** (fica fraco e sem golpes pesados por uns segundos). Perdeu? Leva um corte e cambaleia.' },
+      { tag: 'Mar', titulo: 'Ondas não somem mais', texto: 'Na tempestade (e na de raios) uma onda gigante nova **apagava a anterior** justo quando ela chegava em você — agora até 3 ondas existem ao mesmo tempo. Também corrigido: as **tampas dos baús** viravam borrões gigantes na tela, e o relógio das ondas perdia precisão na placa de vídeo (ondas "picotadas"). Encostado na parede da onda, você vê a água em vez do fundo do mar.' },
+    ],
+    secoes: [
+      { icone: '⚔', nome: 'Golpes direcionais', itens: ['**Correndo para a frente + atacar = ESTOCADA**: avança muito, alcance maior e **fura a guarda** (parte do dano passa).', '**De lado + atacar = CORTE LARGO**: arco bem aberto, pega vários.', '**Para trás + atacar = CORTE RECUANDO**: corta e pula para trás.', 'No celular vale a direção do analógico.'] },
+      { icone: '🏴‍☠️', nome: 'Piratas', itens: ['Inimigos gritam durante o duelo ("En garde!", "Arrr!", "Rato de porão!").', 'Parry perfeito num golpe pesado às vezes arranca a arma do inimigo.'] },
+      { icone: '📱', nome: 'Celular', itens: ['Botão **✋** no topo da tela: abre direto o modo de arrastar e redimensionar os botões e o HUD.'] },
+    ],
+  },
+  {
     id: '0.42', versao: 'v0.42', data: '30/11/2026', titulo: 'HUD novo, baú que abre, celular completo e sons da abertura',
     destaques: [
       { tag: 'HUD', titulo: 'Arraste o HUD para onde quiser', texto: 'Em **Gráficos → ✋ HUD** (no celular: **⋯ Mais → Personalizar HUD**) dá para **arrastar** vida, arma, barra rápida, avisos e cada botão de toque, mudar o **tamanho** de cada um, o tamanho geral e a **opacidade**. Fica salvo (um layout para o celular, outro para o PC).' },

@@ -4,11 +4,17 @@ import { SKY_GLSL, skyUniformDefs } from './atmosphere.js';
 // Estado do mar. "level" = maré/enchente, "amp" = tempestade (escala a altura das ondas).
 // surge = onda gigante (frente plana que viaja), vortex = olho do furacão (depressão + espiral).
 // Ambos entram em waveHeight E no shader: o barco sente exatamente o que se vê.
+// Até NSURGE ondas gigantes ao mesmo tempo (a tempestade solta uma série: antes só existia uma e a
+// onda nova "apagava" a anterior justo quando ela chegava na jangada). sea.surge = a primeira.
+export const NSURGE = 3;
+const mkSurge = () => ({ A: 0, ox: 0, oz: 0, dx: 1, dz: 0, front: 0, sigma: 10 });
 export const sea = {
   level: 0, amp: 1,
-  surge: { A: 0, ox: 0, oz: 0, dx: 1, dz: 0, front: 0, sigma: 10 },
+  surges: Array.from({ length: NSURGE }, mkSurge),
   vortex: { k: 0, x: 0, z: 0, R: 70, depth: 9, spin: 1 },
 };
+sea.surge = sea.surges[0];
+const anySurge = () => sea.surges.some((s) => s.A > 0);
 
 const sstep = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 // Altura extra dos eventos. Mesma fórmula em EVENTS_GLSL logo abaixo.
@@ -25,13 +31,13 @@ function islandGuard(x, z) {
   return k;
 }
 export function eventHeight(x, z, t) {
-  if (sea.surge.A <= 0 && sea.vortex.k <= 0) return 0;
+  if (!anySurge() && sea.vortex.k <= 0) return 0;
   return eventHeightRaw(x, z, t) * islandGuard(x, z);
 }
 function eventHeightRaw(x, z, t) {
   let h = 0;
-  const s = sea.surge;
-  if (s.A > 0) {
+  for (const s of sea.surges) {
+    if (s.A <= 0) continue;
     const d = (x - s.ox) * s.dx + (z - s.oz) * s.dz - s.front;
     // parede íngreme na frente (d > 0: água que a onda ainda vai alcançar), encosta longa atrás
     // e uma cava depois dela (a água "puxada" pela onda)
@@ -80,6 +86,14 @@ export function waveHeight(x, z, t) {
   return sea.level + sea.amp * h * shoreDamp(x, z) + eventHeight(x, z, t);
 }
 
+// Altura mínima para a câmera: a água no ponto e em volta (numa parede de onda íngreme a superfície
+// logo à frente fica acima de um ponto só 0,3 m acima — a câmera "entrava" na onda).
+export function cameraWaterY(x, z, t, r = 0.7) {
+  let h = waveHeight(x, z, t);
+  for (const [ox, oz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) h = Math.max(h, waveHeight(x + ox, z + oz, t));
+  return h + 0.3;
+}
+
 // Perto das ilhas a água fica rasa e as ondas perdem força (mesma conta em SHORE_GLSL).
 // SHORE guarda as mesmas ilhas que o shader recebe em uIsl (x, z, raio da praia), atualizadas
 // em Ocean.update: física e visual sempre concordam.
@@ -96,16 +110,19 @@ export function shoreDamp(x, z) {
 }
 
 const f = (v) => v.toFixed(6);
+// O relógio do jogo vai até 100 000 s (é o mesmo para toda a sala). Em float de 32 bits isso estraga a
+// fase das ondas (elas "picotavam" e não batiam com a física), então a fase de cada onda
+// (ω·t − φ, dobrada em 2π) é calculada em JS com precisão dupla e chega pronta em uWPh.
 const WAVES_GLSL = `
 const int NW = ${WAVES.length};
 const vec4 WV[NW] = vec4[](${WAVES.map((w) => `vec4(${f(w.kx)}, ${f(w.kz)}, ${f(w.w)}, ${f(w.A)})`).join(', ')});
-const float WP[NW] = float[](${WAVES.map((w) => f(w.ph)).join(', ')});
+uniform float uWPh[NW];
 // x = altura, yz = gradiente (para a normal analítica)
-vec3 waves(vec2 p, float t) {
+vec3 waves(vec2 p) {
   float h = 0.0; vec2 g = vec2(0.0);
   for (int i = 0; i < NW; i++) {
     vec4 w = WV[i];
-    float ph = dot(w.xy, p) - w.z * t + WP[i];
+    float ph = dot(w.xy, p) - uWPh[i];
     float u = 0.5 + 0.5 * sin(ph);
     h += w.w * (2.0 * u * u - 0.75);
     g += w.xy * (w.w * 2.0 * u * cos(ph));
@@ -114,11 +131,12 @@ vec3 waves(vec2 p, float t) {
 }`;
 
 const EVENTS_GLSL = `
-uniform vec4 uSurge;  // ox, oz, dx, dz
-uniform vec3 uSurge2; // A, sigma, front
+uniform vec4 uSurge[${NSURGE}];  // ox, oz, dx, dz
+uniform vec3 uSurge2[${NSURGE}]; // A, sigma, front
+uniform float uSurgeOn;          // alguma onda gigante ativa?
 uniform vec4 uVortex; // x, z, R, depth
-uniform float uVortexK; uniform float uVortexS;
-float vortexStripe = 0.0, vortexDeep = 0.0;
+uniform float uVortexK; uniform float uVortexS; uniform float uVortexPh; // uVortexPh = (2t) dobrado em 2π
+float vortexStripe = 0.0, vortexDeep = 0.0, surgeCrest = 0.0;
 float islandGuard(vec2 p) {
   float k = 1.0;
   for (int i = 0; i < 6; i++) {
@@ -128,18 +146,24 @@ float islandGuard(vec2 p) {
   }
   return k;
 }
-float eventH(vec2 p, float t) {
+float eventH(vec2 p) {
   float h = 0.0;
-  if (uSurge2.x > 0.0) {
-    float d = dot(p - uSurge.xy, uSurge.zw) - uSurge2.z;
-    float a = d / (uSurge2.y * (d > 0.0 ? 0.55 : 1.35)), b = (d + uSurge2.y * 2.6) / (uSurge2.y * 1.6);
-    h += uSurge2.x * (exp(-a * a) - 0.28 * exp(-b * b));
+  surgeCrest = 0.0;
+  for (int i = 0; i < ${NSURGE}; i++) {
+    vec3 s2 = uSurge2[i];
+    if (s2.x <= 0.0) continue;
+    float d = dot(p - uSurge[i].xy, uSurge[i].zw) - s2.z;
+    float a = d / (s2.y * (d > 0.0 ? 0.55 : 1.35)), b = (d + s2.y * 2.6) / (s2.y * 1.6);
+    float hs = s2.x * (exp(-a * a) - 0.28 * exp(-b * b));
+    h += hs;
+    // espuma só na faixa fininha do topo da crista, e só do lado da parede (a frente quebrando)
+    if (s2.x > 0.5) surgeCrest = max(surgeCrest, smoothstep(0.86, 0.99, hs / s2.x) * smoothstep(-0.25, 0.35, d / s2.y));
   }
   if (uVortexK > 0.0) {
     vec2 dv = p - uVortex.xy; float r = length(dv), q = r / uVortex.z;
     if (q < 2.2) {
       float tq = r / (uVortex.z * 0.14);
-      float ph = 5.0 * atan(dv.y, dv.x) - uVortexS * (r * 0.24 + t * 2.0);
+      float ph = 5.0 * atan(dv.y, dv.x) - uVortexS * (r * 0.24 + uVortexPh);
       float env = smoothstep(0.06, 0.3, q) * exp(-q * q * 0.9);
       float sp = sin(ph);
       h += uVortexK * (-uVortex.w * exp(-q * q * 1.8) - uVortex.w * 0.7 * exp(-tq * tq) + sp * (0.35 + uVortex.w * 0.05) * env);
@@ -147,7 +171,7 @@ float eventH(vec2 p, float t) {
       vortexDeep = uVortexK * exp(-q * q * 1.8);
     }
   }
-  return h * ((uSurge2.x > 0.0 || uVortexK > 0.0) ? islandGuard(p) : 1.0);
+  return h * ((uSurgeOn > 0.0 || uVortexK > 0.0) ? islandGuard(p) : 1.0);
 }`;
 
 const VERT = /* glsl */`
@@ -168,20 +192,21 @@ float shoreDamp(vec2 p) {
 }
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vec3 w = waves(wp.xz, uTime) * shoreDamp(wp.xz);
-  float e = eventH(wp.xz, uTime);
+  vec3 w = waves(wp.xz) * shoreDamp(wp.xz);
+  float e = eventH(wp.xz);
   vVx = vec2(vortexStripe, vortexDeep);
   vec2 eg = vec2(0.0);
-  if (uSurge2.x > 0.0 || uVortexK > 0.0) {
-    eg = vec2(eventH(wp.xz + vec2(0.6, 0.0), uTime) - e, eventH(wp.xz + vec2(0.0, 0.6), uTime) - e) / 0.6;
+  float crestF = 0.0;
+  if (uSurgeOn > 0.0 || uVortexK > 0.0) {
+    crestF = surgeCrest; // guarda antes de chamar eventH de novo (para o gradiente)
+    eg = vec2(eventH(wp.xz + vec2(0.6, 0.0)) - e, eventH(wp.xz + vec2(0.0, 0.6)) - e) / 0.6;
   }
   wp.y = uLevel + uAmp * w.x + e;
   vHn = w.x;
   // espuma do evento: crista da onda gigante e bordas da espiral do furacão
   // (a onda gigante agora tem 16–24 m: espuma só na CRISTA e onde a água fica muito íngreme — antes a
   // parede inteira ficava branca)
-  float crestF = uSurge2.x > 0.5 ? smoothstep(0.78, 0.98, e / uSurge2.x) : 0.0;
-  vEv = clamp(crestF + max(length(eg) - 1.0, 0.0) * 0.45, 0.0, 1.0);
+  vEv = clamp(crestF + max(length(eg) - 1.4, 0.0) * 0.3, 0.0, 1.0);
   vN = normalize(vec3(-uAmp * w.y - eg.x, 1.0, -uAmp * w.z - eg.y));
   vWorld = wp.xyz;
   vec4 mvPosition = viewMatrix * wp;
@@ -291,7 +316,11 @@ void main() {
   foam = max(foam, clamp(vVx.x * smoothstep(0.25, 0.8, n2 + n1 * 0.4), 0.0, 0.8));
   col = mix(col, vec3(0.92, 0.97, 1.0) * (0.45 + 0.55 * uLight), clamp(foam, 0.0, 1.0));
 
-  gl_FragColor = vec4(col, max(mix(0.94, 0.55, shallow), foam));
+  float alpha = max(mix(0.94, 0.55, shallow), foam);
+  // visto por BAIXO (câmera encostada na parede da onda gigante / mergulhando): em vez de sumir e mostrar
+  // o fundo do mar, a água aparece como a superfície vista de dentro — azul-esverdeada e quase opaca
+  if (!gl_FrontFacing) { col = uDeep * (0.45 + 0.45 * uLight) + vec3(0.02, 0.10, 0.11) * uLight + foam * 0.25; alpha = 0.97; }
+  gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -326,14 +355,14 @@ export class Ocean {
     this.islandSource = null; // () => lista de ilhas {x, z, R}
     const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, skyUniformDefs()]);
     Object.assign(uniforms, {
-      uTime: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0 }, uLight: { value: 1 },
+      uTime: { value: 0 }, uWPh: { value: new Array(WAVES.length).fill(0) }, uVortexPh: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0 }, uLight: { value: 1 },
       uDeep: { value: new THREE.Color() }, uShallow: { value: new THREE.Color() },
       uIsl: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -1e4)) },
-      uSurge: { value: new THREE.Vector4(0, 0, 1, 0) }, uSurge2: { value: new THREE.Vector3(0, 10, 0) },
+      uSurge: { value: Array.from({ length: NSURGE }, () => new THREE.Vector4(0, 0, 1, 0)) }, uSurge2: { value: Array.from({ length: NSURGE }, () => new THREE.Vector3(0, 10, 0)) }, uSurgeOn: { value: 0 },
       uVortex: { value: new THREE.Vector4(0, 0, 70, 9) }, uVortexK: { value: 0 }, uVortexS: { value: 1 },
     });
     this.material = new THREE.ShaderMaterial({
-      uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: true, fog: true,
+      uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: true, fog: true, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(polarGrid(110, 180, 0.4, 420), this.material);
     this.mesh.frustumCulled = false; this.mesh.userData.noShadow = true;
@@ -355,9 +384,15 @@ export class Ocean {
   update(t, cx, cz) {
     this.mesh.position.set(cx, 0, cz);
     const u = this.material.uniforms, st = this.atmo.state;
-    u.uTime.value = t; u.uAmp.value = sea.amp; u.uLevel.value = sea.level; u.uLight.value = st.light;
-    const sg = sea.surge, vx = sea.vortex;
-    u.uSurge.value.set(sg.ox, sg.oz, sg.dx, sg.dz); u.uSurge2.value.set(sg.A, sg.sigma, sg.front);
+    // tempo "curto" para os detalhes da superfície (marolas, espuma): reinicia a cada 20 min
+    const TAU = Math.PI * 2;
+    u.uTime.value = t % 1200;
+    WAVES.forEach((w, i) => { u.uWPh.value[i] = ((w.w * t - w.ph) % TAU + TAU) % TAU; });
+    u.uVortexPh.value = (t * 2) % TAU;
+    u.uAmp.value = sea.amp; u.uLevel.value = sea.level; u.uLight.value = st.light;
+    const vx = sea.vortex;
+    sea.surges.forEach((sg, i) => { u.uSurge.value[i].set(sg.ox, sg.oz, sg.dx, sg.dz); u.uSurge2.value[i].set(sg.A, sg.sigma, sg.front); });
+    u.uSurgeOn.value = anySurge() ? 1 : 0;
     u.uVortex.value.set(vx.x, vx.z, vx.R, vx.depth); u.uVortexK.value = vx.k; u.uVortexS.value = vx.spin || 1;
     u.uDeep.value.copy(DEEP[0]).lerp(DEEP[1], st.storm);
     u.uShallow.value.copy(SHALLOW[0]).lerp(SHALLOW[1], st.storm);

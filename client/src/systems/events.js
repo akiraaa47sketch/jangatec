@@ -249,7 +249,7 @@ export class Events {
     if (old && SEA_KINDS.includes(old.kind) && this.G.seaEvents) this.G.seaEvents.finish(old);
     if (old && EXTRA_KINDS.includes(old.kind) && this.G.extra) this.G.extra.finish(old);
 
-    sea.surge.A = 0;
+    for (const sg of sea.surges) sg.A = 0;
     sea.vortex.k = 0;
     this.timer = between(EVENT_BALANCE.interval);
     const enemies = this.G.enemies;
@@ -354,24 +354,31 @@ export class Events {
   }
 
   // Ondas da tempestade: cada uma passa pela jangada e dá um tranco (menor que a onda gigante).
+  // Várias ondas podem estar no mar ao mesmo tempo: cada uma usa a sua vaga (sea.surges[i % 3]) até
+  // passar da jangada e sumir longe — a próxima não apaga mais a que está chegando.
   _updateStorm(e, dt, t) {
     const G = this.G, boat = G.boat, B = EVENT_BALANCE.tempestade, u = t - e.t0;
-    let cur = null;
-    for (const w of this._stormWaves(e)) {
-      const wu = u - w.at; if (wu < 0) continue;
+    let spray = null, best = Infinity;
+    const used = new Set();
+    this._stormWaves(e).forEach((w, i) => {
+      const wu = u - w.at; if (wu < 0) return;
       const front = w.speed * wu;
-      if (front > B.start + 90) continue;
-      cur = w;
+      if (front > B.start + 90) return;
       // centro da tempestade acompanha a jangada (as ondas sempre chegam até ela)
       const ox = boat.x + Math.sin(w.ang) * B.start, oz = boat.z + Math.cos(w.ang) * B.start;
       if (!w.o) w.o = { x: ox, z: oz, dx: -Math.sin(w.ang), dz: -Math.cos(w.ang) };
       const ramp = smooth(wu / 2) * (1 - smooth((front - B.start - 50) / 40));
-      Object.assign(sea.surge, { A: w.A * ramp, ox: w.o.x, oz: w.o.z, dx: w.o.dx, dz: w.o.dz, front, sigma: w.sigma });
+      const slot = i % sea.surges.length; used.add(slot);
+      Object.assign(sea.surges[slot], { A: w.A * ramp, ox: w.o.x, oz: w.o.z, dx: w.o.dx, dz: w.o.dz, front, sigma: w.sigma });
       const sd = (boat.x - w.o.x) * w.o.dx + (boat.z - w.o.z) * w.o.dz - front;
       if (!w.hit && sd <= 0) { w.hit = true; this._stormImpact(w); }
-      this._updateSpray({ ox: w.o.x, oz: w.o.z, dx: w.o.dx, dz: w.o.dz, A: w.A }, front, ramp, t);
-    }
-    if (!cur) { sea.surge.A *= Math.max(0, 1 - dt * 2); if (this.visuals) this.visuals.crest.visible = false; }
+      // o spray da crista acompanha a onda que está mais perto de chegar (ou a que acabou de passar)
+      const score = sd >= -15 ? sd : 1e6;
+      if (score < best) { best = score; spray = { w, front, ramp }; }
+    });
+    sea.surges.forEach((sg, i) => { if (!used.has(i)) sg.A *= Math.max(0, 1 - dt * 2); });
+    if (spray) this._updateSpray({ ox: spray.w.o.x, oz: spray.w.o.z, dx: spray.w.o.dx, dz: spray.w.o.dz, A: spray.w.A }, spray.front, spray.ramp, t);
+    else if (this.visuals) this.visuals.crest.visible = false;
     if (G.player.aboard) this.shake = Math.max(this.shake, 0.12 * this.stormBoost(t)); // jangada sempre chacoalhando
   }
   _stormImpact(w) {

@@ -543,7 +543,7 @@ export class ViewModel {
     }
     // corpo a corpo: guarda (arma atravessada na frente) e carga do golpe pesado (puxa para trás)
     const mel = this.G.melee;
-    this.blockW = approach(this.blockW || 0, mel && mel.blocking ? 1 : 0, dt * 12);
+    this.blockW = approach(this.blockW || 0, mel && (mel.blocking || mel.bind) ? 1 : 0, dt * 12); // travamento de lâminas: arma atravessada empurrando
     this.chargeW = approach(this.chargeW || 0, mel && mel.charging ? Math.min(1, mel.holdT / 0.7) : 0, dt * 8);
     if (spec && spec.type === 'melee') {
       const bw = this.blockW, cw = this.chargeW;
