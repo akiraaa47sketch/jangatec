@@ -539,6 +539,18 @@ body.touch #fps { left: auto; right: calc(14px + env(safe-area-inset-right)); to
 .dmg { position: absolute; left: 0; top: 0; font: 800 18px var(--ui); white-space: nowrap; will-change: transform;
   text-shadow: 0 2px 0 #1a0a05, 0 0 6px rgba(0, 0, 0, 0.7); }
 .dmg.big { font: 400 26px var(--display); letter-spacing: 0.04em; }
+/* combo de acertos e aviso de contra-ataque (perto da mira) */
+#meleeHud { position: absolute; left: calc(50% + 46px); top: calc(50% + 26px); pointer-events: none; display: grid; line-height: 1;
+  text-shadow: 0 2px 0 #1a0a05, 0 0 8px rgba(0, 0, 0, 0.6); animation: meleePop 0.22s ease-out; }
+#meleeHud:empty { display: none; }
+#meleeHud b { font: 400 30px var(--display); letter-spacing: 0.04em; }
+#meleeHud span { font: 800 11px var(--ui); text-transform: uppercase; letter-spacing: 0.12em; opacity: 0.85; }
+#meleeHud.combo b { color: #ffe9a8; }
+#meleeHud.combo span { color: #e8d2a0; }
+#meleeHud.riposte b { color: #ffd23f; font-size: 26px; text-shadow: 0 2px 0 #3a2400, 0 0 14px rgba(255, 200, 60, 0.8); animation: riposteBeat 0.5s ease-in-out infinite; }
+#meleeHud.riposte span { color: #fff2c0; }
+@keyframes meleePop { from { transform: scale(1.5); opacity: 0.2; } to { transform: scale(1); opacity: 1; } }
+@keyframes riposteBeat { 50% { transform: scale(1.08); } }
 
 /* jogador caído (multiplayer) */
 #downed { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; display: grid; gap: 6px; justify-items: center; }

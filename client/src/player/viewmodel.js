@@ -14,6 +14,7 @@ import { SHELL } from '../systems/combat.js';
 import {
   MAT, buildHand, buildArm, buildWeapon, buildBandage, buildMedkit, buildShell, buildCartridgeCase, setGloveColor,
 } from './viewmodel-parts.js';
+import { SwingTrail } from '../core/trail.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -57,59 +58,70 @@ const sampleCurl = (u) => (u > 0.4 && u < 0.78 ? 0.08 + 0.12 * Math.sin((u - 0.4
 const SWINGS = {
   parry: [ // recolhe um instante e chicoteia a arma para fora, desviando o golpe; segura e volta
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.12, [-0.07, 0.06, 0.04, 0.18, 0.45, 0.55]],
-    [0.3, [0.24, 0.17, -0.12, 0.42, -1.0, -1.2]],
-    [0.52, [0.27, 0.13, -0.1, 0.34, -1.08, -1.25]],
+    [0.1, [-0.07, 0.06, 0.04, 0.18, 0.45, 0.55], 'out'],
+    [0.26, [0.26, 0.18, -0.13, 0.45, -1.05, -1.28], 'snap'],
+    [0.55, [0.27, 0.13, -0.1, 0.34, -1.08, -1.25]],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
-  slashA: [ // do alto-direita para baixo-esquerda
+  slashA: [ // do alto-direita para baixo-esquerda (arma bem armada, corte rápido, acompanha e volta)
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.26, [0.1, 0.1, 0.06, 0.4, -0.3, -0.6]],
-    [0.52, [-0.3, -0.13, -0.24, -0.6, 1.05, 0.65]],
-    [0.74, [-0.34, -0.14, -0.17, -0.7, 1.2, 0.72]],
+    [0.28, [0.14, 0.13, 0.08, 0.48, -0.38, -0.7], 'out'],
+    [0.5, [-0.32, -0.14, -0.26, -0.62, 1.1, 0.68], 'snap'],
+    [0.74, [-0.37, -0.16, -0.18, -0.74, 1.26, 0.76], 'out'],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
   slashB: [ // revés, da esquerda para a direita
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.26, [-0.26, 0.03, 0.08, 0.15, 1.0, 0.55]],
-    [0.52, [0.18, -0.12, -0.24, -0.35, -0.85, -0.75]],
-    [0.74, [0.2, -0.13, -0.18, -0.4, -0.95, -0.8]],
+    [0.28, [-0.3, 0.05, 0.1, 0.18, 1.1, 0.62], 'out'],
+    [0.5, [0.2, -0.13, -0.26, -0.38, -0.9, -0.8], 'snap'],
+    [0.74, [0.23, -0.15, -0.18, -0.44, -1.0, -0.86], 'out'],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
   slashShort: [
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.28, [-0.12, 0.02, 0.07, 0.1, 0.7, 0.4]],
-    [0.55, [0.1, -0.06, -0.14, -0.2, -0.6, -0.55]],
+    [0.28, [-0.14, 0.03, 0.08, 0.12, 0.78, 0.45], 'out'],
+    [0.52, [0.11, -0.07, -0.16, -0.22, -0.66, -0.6], 'snap'],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
   overhead: [ // golpe de cima para baixo
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.3, [0.03, 0.34, 0.16, 1.0, -0.1, -0.15]],
-    [0.54, [-0.04, -0.26, -0.28, -0.75, 0.1, 0.1]],
-    [0.76, [-0.04, -0.28, -0.22, -0.8, 0.1, 0.1]],
+    [0.3, [0.03, 0.36, 0.18, 1.08, -0.1, -0.15], 'out'],
+    [0.52, [-0.04, -0.28, -0.3, -0.8, 0.1, 0.1], 'snap'],
+    [0.76, [-0.04, -0.3, -0.22, -0.85, 0.1, 0.1], 'out'],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
   heavy: [ // pesado carregado: começa da arma armada por cima do ombro e desce na diagonal
     [0, [0.1, 0.24, 0.2, 1.15, -0.3, -0.55]],
-    [0.16, [0.12, 0.28, 0.24, 1.25, -0.36, -0.62]],
-    [0.42, [-0.3, -0.22, -0.34, -0.85, 0.95, 0.72]],
-    [0.7, [-0.34, -0.27, -0.27, -0.92, 1.05, 0.78]],
+    [0.16, [0.13, 0.3, 0.26, 1.3, -0.38, -0.65], 'out'],
+    [0.4, [-0.32, -0.24, -0.36, -0.9, 1.0, 0.76], 'snap'],
+    [0.7, [-0.36, -0.29, -0.28, -0.96, 1.1, 0.8], 'out'],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
   stab: [ // estocada
     [0, [0, 0, 0, 0, 0, 0]],
-    [0.3, [0.05, 0.02, 0.1, 0.12, -0.1, -0.1]],
-    [0.5, [-0.08, 0.04, -0.34, 0.0, 0.18, 0.05]],
-    [0.72, [-0.08, 0.04, -0.3, 0.0, 0.18, 0.05]],
+    [0.3, [0.06, 0.02, 0.13, 0.14, -0.12, -0.12], 'out'],
+    [0.48, [-0.08, 0.04, -0.38, 0.0, 0.18, 0.05], 'snap'],
+    [0.72, [-0.08, 0.04, -0.32, 0.0, 0.18, 0.05]],
+    [1, [0, 0, 0, 0, 0, 0]],
+  ],
+  riposte: [ // contra-ataque depois do parry: estocada curta e brutal, com giro do pulso
+    [0, [0.04, 0.06, 0.06, 0.2, -0.2, -0.3]],
+    [0.22, [0.08, 0.05, 0.16, 0.22, -0.2, -0.5], 'out'],
+    [0.42, [-0.1, 0.02, -0.44, -0.05, 0.25, 0.4], 'snap'],
+    [0.7, [-0.1, 0.0, -0.38, -0.08, 0.25, 0.45]],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
 };
+// 3º elemento opcional da chave = curva do trecho que CHEGA nela: 'snap' = arranca rápido e freia
+// no fim (o corte: a lâmina chega com velocidade no ponto de impacto), 'in' = vai acelerando (armar).
+const EASE = { snap: (u) => 1 - (1 - u) ** 3, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u) };
 function sampleKeys(keys, p) {
   p = clamp(p, 0, 1);
   for (let i = 1; i < keys.length; i++) {
     if (p <= keys[i][0]) {
-      const [t0, a] = keys[i - 1], [t1, b] = keys[i];
-      return lerpArr(a, b, smooth((p - t0) / (t1 - t0)));
+      const [t0, a] = keys[i - 1], [t1, b, ease] = keys[i];
+      const u = clamp((p - t0) / (t1 - t0), 0, 1);
+      return lerpArr(a, b, ease ? EASE[ease](u) : smooth(u));
     }
   }
   return keys[keys.length - 1][1];
@@ -185,6 +197,7 @@ export class ViewModel {
       kickZ: new Spring(170, 15), kickY: new Spring(170, 15), kickRx: new Spring(150, 13),
       kickRy: new Spring(150, 13), kickRz: new Spring(150, 13), land: new Spring(120, 11),
       slide: new Spring(420, 28), shake: new Spring(110, 9), shakeR: new Spring(110, 9), hit: new Spring(140, 12),
+      punchYaw: new Spring(130, 11), punchPitch: new Spring(130, 11), // tranco direcional da câmera no impacto
     };
     this.flashT = 0;
     this.swingT = 0; this.swingDur = 0; this.swingStyle = 'slashA'; this.combo = 0;
@@ -194,7 +207,7 @@ export class ViewModel {
     this.heal = null;         // { item, t, dur }
     this.reachT = -1;
     this.prevGrounded = true; this.prevVy = 0;
-    this.camOff = { y: 0, pitch: 0, roll: 0 };
+    this.camOff = { y: 0, pitch: 0, roll: 0, yaw: 0 };
     this.fov = 75; this.fovTarget = 75; this.scoped = false; this.active = false;
     this.time = 0;
 
@@ -204,6 +217,8 @@ export class ViewModel {
     this.scopeEl.hidden = true;
     document.body.appendChild(this.scopeEl);
     this.crosshair = document.getElementById('crosshair');
+    this.trail = new SwingTrail(this.scene, { refSpeed: 3.5, life: 0.1, strength: 0.42, baseFrac: 0.6 }); // rastro da lâmina
+    this.trailColor = 0xffffff;
   }
 
   // ---------- ganchos chamados pelos outros sistemas ----------
@@ -232,10 +247,17 @@ export class ViewModel {
     this.springs.kickRx.kick(-1.2);
   }
   onClash() { this.springs.kickZ.kick(3.5); this.springs.kickRx.kick(4); this.springs.shakeR.kick((Math.random() - 0.5) * 3); }
-  onMeleeHit() {
-    this.springs.hit.kick(-1.1);
-    this.springs.shake.kick(-0.5 + Math.random() * 0.1);
-    this.springs.shakeR.kick((Math.random() - 0.5) * 0.9);
+  // Acerto: a arma "trava" no alvo e a câmera dá um tranco NA DIREÇÃO do corte (corte para a esquerda
+  // puxa a visão para a esquerda, de cima para baixo puxa para baixo). power: 1 leve … 2.5 pesado/riposta
+  onMeleeHit(power = 1) {
+    const s = this.springs, st = this.swingStyle, k = clamp(power, 0.6, 3);
+    s.hit.kick(-1.1 * k);
+    s.shake.kick(-0.5 * k + Math.random() * 0.1);
+    const dir = st === 'slashA' || st === 'heavy' ? 1 : st === 'slashB' || st === 'slashShort' || st === 'parry' ? -1 : 0;
+    const down = st === 'overhead' || st === 'heavy' ? 1 : st === 'stab' || st === 'riposte' ? 0.4 : 0.15;
+    s.punchYaw.kick(dir * 0.55 * k);
+    s.punchPitch.kick(down * 0.6 * k);
+    s.shakeR.kick(dir ? dir * 0.7 * k : (Math.random() - 0.5) * 0.9 * k);
   }
   onFire(w) {
     const s = this.springs, rec = w.recoil || 0.01;
@@ -310,6 +332,7 @@ export class ViewModel {
       if (p.slide) p.slide.position.z = 0;
     }
     this.cycle = null; this.swingDur = 0;
+    this.trail.setWeapon(this.weaponRoot, this.spec && this.spec.type === 'melee' ? this.spec.group : null);
     for (const s of Object.values(this.springs)) { s.x = 0; s.v = 0; }
     this.springs.kickRx.kick(-1.2); // pequeno "tranco" ao sacar
   }
@@ -361,7 +384,7 @@ export class ViewModel {
     const G = this.G, pl = G.player, cb = G.combat, inp = G.input, b = pl.body;
     this.active = !!(pl.firstPerson && G.started);
     this.group.visible = this.active && !pl.dead && !pl.downed;
-    if (!this.active) { this.scopeEl.hidden = true; this.fovTarget = 68; return; }
+    if (!this.active) { this.scopeEl.hidden = true; this.fovTarget = 68; this.trail.clear(); return; }
     this.time += dt;
     const S = this.springs;
 
@@ -444,6 +467,7 @@ export class ViewModel {
     const kickZ = S.kickZ.step(dt), kickY = S.kickY.step(dt), kRx = S.kickRx.step(dt);
     const kRy = S.kickRy.step(dt), kRz = S.kickRz.step(dt), land = S.land.step(dt);
     const slide = S.slide.step(dt), shake = S.shake.step(dt), shakeR = S.shakeR.step(dt), hit = S.hit.step(dt);
+    const pYaw = S.punchYaw.step(dt), pPitch = S.punchPitch.step(dt);
 
     // ================= pose da arma =================
     let P, R;
@@ -546,6 +570,8 @@ export class ViewModel {
     this.updateCycle(dt, spec, parts);
     if (reload) this.applyReloadParts(spec, parts, reloadP, wt.reload);
     this.weaponRoot.updateMatrixWorld(true);
+    // rastro só na parte rápida do golpe (do fim da preparação até o fim do acompanhamento)
+    this.trail.update(dt, swingP > 0.2 && swingP < 0.78 && !!spec && spec.type === 'melee' && this.weaponRoot.visible !== false, this.trailColor);
 
     // brilho do disparo
     this.flashT = Math.max(0, this.flashT - dt);
@@ -638,7 +664,8 @@ export class ViewModel {
     const gs = this.G.gfx ? this.G.gfx.settings : null, bobK = gs && !gs.bob ? 0 : 1, shk = gs ? gs.shake : 1;
     this.camOff.y = (-Math.abs(Math.cos(bp)) * 0.025 * this.bobAmp * (1 - adsEff * 0.8) + land * 0.06) * bobK;
     this.camOff.roll = Math.sin(bp) * 0.006 * this.bobAmp * (1 - adsEff * 0.8) * bobK + shakeR * 0.03 * shk;
-    this.camOff.pitch = shake * 0.02 * shk + land * 0.02 * bobK;
+    this.camOff.pitch = shake * 0.02 * shk + land * 0.02 * bobK + pPitch * 0.035 * shk;
+    this.camOff.yaw = pYaw * 0.03 * shk;
     if (this.swimCam) { this.camOff.y += this.swimCam.y; this.camOff.pitch += this.swimCam.pitch; this.camOff.roll += this.swimCam.roll; }
     const baseFov = camSet.fov1p + 5 * this.sprint;
     this.fovTarget = spec && spec.type !== 'melee' ? lerp(baseFov, spec.adsFov, adsEff) : baseFov;

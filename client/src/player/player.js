@@ -415,6 +415,18 @@ export class Player {
     }
   }
 
+  // Soco de FOV (impacto pesado, parry, riposta): fecha/abre o campo de visão por um instante.
+  // Melee chama punchFov(graus); valor negativo = "zoom" de impacto.
+  punchFov(deg) { const k = this.G.gfx ? this.G.gfx.shakeMul : 1; this.fovPunch = (this.fovPunch || 0) + deg * k; this.fovPunchV = 0; }
+  fovPunchStep(dt) {
+    if (!this.fovPunch && !this.fovPunchV) return 0;
+    // mola amortecida: vai rápido e volta com um leve repique
+    this.fovPunchV = (this.fovPunchV || 0) + (-160 * this.fovPunch - 16 * this.fovPunchV) * dt;
+    this.fovPunch += this.fovPunchV * dt;
+    if (Math.abs(this.fovPunch) < 0.01 && Math.abs(this.fovPunchV) < 0.05) { this.fovPunch = 0; this.fovPunchV = 0; }
+    return this.fovPunch;
+  }
+
   // Câmera nos olhos. O viewmodel dá o FOV de mira e um pequeno balanço/tranco.
   updateFirstPersonCamera(dt, t) {
     const G = this.G, cam = G.camera, vm = G.viewmodel;
@@ -426,15 +438,16 @@ export class Player {
     this.camTarget.copy(_v);
     this.camDist = 0;
     const fovTarget = vm ? vm.fovTarget : 75;
-    cam.fov = lerp(cam.fov, fovTarget, Math.min(1, 14 * dt));
+    this.fovBase = lerp(this.fovBase ?? cam.fov, fovTarget, Math.min(1, 14 * dt));
+    cam.fov = this.fovBase + this.fovPunchStep(dt);
     cam.updateProjectionMatrix();
     this.fovSens = clamp(Math.tan(cam.fov * Math.PI / 360) / Math.tan(camSet.fov1p * Math.PI / 360), 0.15, 1.2);
     cam.position.copy(_v);
     const wy = waveHeight(cam.position.x, cam.position.z, t) + 0.3;
     if (cam.position.y < wy) cam.position.y = wy;
-    const pitch = this.camPitch - (vm ? vm.camOff.pitch : 0);
+    const pitch = this.camPitch - (vm ? vm.camOff.pitch : 0), yaw = this.camYaw + (vm ? vm.camOff.yaw || 0 : 0);
     const cp = Math.cos(pitch);
-    _d.set(-Math.sin(this.camYaw) * cp, -Math.sin(pitch), -Math.cos(this.camYaw) * cp);
+    _d.set(-Math.sin(yaw) * cp, -Math.sin(pitch), -Math.cos(yaw) * cp);
     cam.up.set(0, 1, 0);
     cam.lookAt(_v.copy(cam.position).add(_d));
     // esquiva em 1ª pessoa: a câmera abaixa e inclina para o lado do movimento
@@ -471,7 +484,8 @@ export class Player {
     if (!typing && G.input.act('zoomOut')) this.zoom = clamp(this.zoom + 0.8, 1.8, 10);
     this.aimBlend = lerp(this.aimBlend || 0, aiming ? 1 : 0, Math.min(1, 12 * dt));
     this.camDist = lerp(this.camDist, aiming ? Math.min(this.zoom, 1.9) : this.zoom, Math.min(1, 10 * dt));
-    cam.fov = lerp(cam.fov, aiming ? camSet.fov3p * 0.7 : camSet.fov3p, Math.min(1, 10 * dt));
+    this.fovBase = lerp(this.fovBase ?? cam.fov, aiming ? camSet.fov3p * 0.7 : camSet.fov3p, Math.min(1, 10 * dt));
+    cam.fov = this.fovBase + this.fovPunchStep(dt);
     cam.updateProjectionMatrix();
     // Câmera sobre o ombro direito (o personagem não tapa a mira).
     const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);

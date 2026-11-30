@@ -104,6 +104,17 @@ export class VFX {
     this.chips(p, heavy ? 12 : 6, color, heavy ? 4.5 : 3);
     if (heavy) this.flash(p, { size: 0.9, life: 0.12 });
   }
+  // corte que conecta: jato de faíscas/respingo NA DIREÇÃO do golpe (dx,dz = para onde o alvo é empurrado)
+  slash(p, dx, dz, color, power = 1) {
+    const n = Math.round(8 + 10 * power);
+    for (let i = 0; i < n; i++) {
+      const s = (5 + Math.random() * 7) * (0.7 + power * 0.3), sp = 0.45;
+      const vx = dx * s + (Math.random() - 0.5) * s * sp, vz = dz * s + (Math.random() - 0.5) * s * sp, vy = 1 + Math.random() * 3.5;
+      this.glow.emit(p.x, p.y, p.z, vx, vy, vz, 0.18 + Math.random() * 0.2, 0.06 + Math.random() * 0.06, 0xfff4d8, 10, 3);
+    }
+    this.chips(p, Math.round(5 + 6 * power), color, 2.5 + power, { x: dx * 0.9, z: dz * 0.9 });
+    this.flash(p, { color: 0xfff6e0, size: 0.55 + power * 0.35, life: 0.09 + power * 0.03 });
+  }
   death(p, color) { // inimigo caindo: estouro de pedaços, faíscas e anel
     this.chips(p, 26, color, 6);
     this.sparks(p, 18, 0xffe2a0, 7, 0.5);
