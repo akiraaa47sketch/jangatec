@@ -233,8 +233,10 @@ export class World {
     const G = this.G, S = CFG.chunk, R = G.loadRadius || CFG.loadRadius; // distância de visão (opções gráficas)
     for (const crate of this.crates) {
       // mola amortecida: a tampa abre com um tranco e quica um pouco
-      crate.openV = (crate.openV || 0) + (((crate.opened ? 1 : 0) - crate.openT) * 110 - crate.openV * 11) * dt;
-      crate.openT += crate.openV * dt;
+      // (antes: openV começava indefinido → NaN na 1ª conta → a tampa virava um borrão gigante na tela)
+      const v0 = Number.isFinite(crate.openV) ? crate.openV : 0, t0 = Number.isFinite(crate.openT) ? crate.openT : (crate.opened ? 1 : 0);
+      crate.openV = v0 + (((crate.opened ? 1 : 0) - t0) * 110 - v0 * 11) * dt;
+      crate.openT = t0 + crate.openV * dt;
       crate.lid.rotation.x = -LID_OPEN * Math.max(-0.02, crate.openT);
       if (crate.glow) { // brilho dourado saindo de dentro do baú recém-aberto
         const gl = crate.glow, u = (gl.userData.t += dt) / 1.5;

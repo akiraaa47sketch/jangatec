@@ -317,7 +317,7 @@ export class Enemies {
   killSilently(e, msg) {
     if (e.state === 'dead') return;
     e.state = 'dead'; e.timer = 5; e.deathT = 0; e.hp = 0;
-    if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); }
+    if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); if (e.postBar) e.postBar.visible = false; }
     if (msg) this.G.hud.msg(msg);
     if (this.G.net.online) this.G.net.send({ t: 'edie', id: e.id, side: e.deathSide, to: null, loot: null });
   }
@@ -357,7 +357,7 @@ export class Enemies {
       { const pl = e.mesh.userData.pill; if (pl) { pl.rotation.x = 0; pl.position.y = 0; pl.scale.set(1, 1, 1); } }
       sfx.enemyDown(e.body.pos);
       if (G.vfx) { const p = e.body.pos; G.vfx.death({ x: p.x, y: p.y + 1.0 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333); }
-      if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); }
+      if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); if (e.postBar) e.postBar.visible = false; }
       this.G.world.collected.add(e.id);
       const r = Math.random();
       let loot = r < 0.4 ? { municao: 6 } : r < 0.52 ? { bandagem: 1 } : r < 0.64 ? { cartucho: 4 } : null; // curativo só às vezes

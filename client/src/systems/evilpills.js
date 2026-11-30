@@ -78,6 +78,7 @@ export function makeEnemyPill(type, seed = 0) {
       // materiais próprios: brilho de dano/sumiço na morte não podem afetar a arma do jogador
       w.group.traverse((m) => { if (m.isMesh) m.material = m.material.clone(); });
       w.group.rotation.set(-Math.PI / 2, 0, Math.PI); w.group.scale.setScalar(2.4); pp.hand.add(w.group);
+      g.userData.weaponObj = w.group; // some quando o inimigo é desarmado
       g.userData.gunParts = w.parts || null; // minigun: canos que giram
     }
   }

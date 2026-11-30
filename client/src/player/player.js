@@ -4,7 +4,7 @@ import * as THREE from '../three.js';
 import { fitWeaponToHand } from './pillhands.js';
 import { rot, clamp, lerp, lerpAngle } from '../core/util.js';
 import { CFG } from '../config.js';
-import { waveHeight } from '../world/ocean.js';
+import { waveHeight, cameraWaterY } from '../world/ocean.js';
 import { makeHumanoid, animateHumanoid } from './model.js';
 import { makePill, animatePill, disposePill, PILL_DEFAULT, PILL_SCALE } from './pill.js';
 import { sfx } from '../core/sfx.js';
@@ -443,7 +443,7 @@ export class Player {
     cam.updateProjectionMatrix();
     this.fovSens = clamp(Math.tan(cam.fov * Math.PI / 360) / Math.tan(camSet.fov1p * Math.PI / 360), 0.15, 1.2);
     cam.position.copy(_v);
-    const wy = waveHeight(cam.position.x, cam.position.z, t) + 0.3;
+    const wy = cameraWaterY(cam.position.x, cam.position.z, t);
     if (cam.position.y < wy) cam.position.y = wy;
     const pitch = this.camPitch - (vm ? vm.camOff.pitch : 0), yaw = this.camYaw + (vm ? vm.camOff.yaw || 0 : 0);
     const cp = Math.cos(pitch);
@@ -499,7 +499,7 @@ export class Player {
     const hit = this.ray.intersectObjects(G.solids, false)[0];
     if (hit) dist = Math.max(0.5, hit.distance - 0.3);
     cam.position.copy(origin).addScaledVector(_d, dist);
-    const wy = waveHeight(cam.position.x, cam.position.z, t) + 0.3;
+    const wy = cameraWaterY(cam.position.x, cam.position.z, t);
     if (cam.position.y < wy) cam.position.y = wy;
     cam.lookAt(origin);
   }

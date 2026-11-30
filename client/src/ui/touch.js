@@ -55,6 +55,7 @@ export class TouchControls {
         <button data-act="full" aria-label="Tela cheia">${ICON.full}</button>
         <button data-act="gfx" aria-label="Gráficos">${ICON.gear}</button>
         <button data-act="mic" aria-label="Segure para falar">${ICON.mic}</button>
+        <button data-act="hud" aria-label="Personalizar HUD (arrastar botões)">✋</button>
         <button data-act="more" aria-label="Mais ações">${ICON.more}</button>
       </div>
       <div class="tSide" data-hud="t-side" data-hudlabel="Inventário · largar · travar">
@@ -203,6 +204,7 @@ export class TouchControls {
       else if (act === 'cam') press(el, () => this.tap('camera'));
       else if (act === 'gfx') press(el, () => G.gfxMenu.toggle(!G.gfxMenu.open));
       else if (act === 'more') press(el, () => this.showMore(!this.moreOpen));
+      else if (act === 'hud') press(el, () => G.hudLayout && G.hudLayout.open());
       else if (act === 'mic') press(el, () => { G.voice.touchTalk = true; }, () => { G.voice.touchTalk = false; });
       else if (act === 'full') press(el, () => {
         const d = document.documentElement;
