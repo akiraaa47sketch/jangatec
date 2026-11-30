@@ -5,6 +5,18 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.41', versao: 'v0.41', data: '30/11/2026', titulo: 'Invadir navios, inimigos mais espertos e loot arrumado',
+    destaques: [
+      { tag: 'Naval', titulo: 'Invada o navio e limpe na espada', texto: 'Os navios de canhão agora têm **tripulação de verdade** no convés. Suba pela escada de corda: quando alguém invade, **todos largam os canhões** (o navio para de atirar) e vêm defender. Acabou com a tripulação — o navio vai a pique pouco depois.' },
+      { tag: 'Combate', titulo: 'Inimigos e chefes com golpes novos', texto: '**Golpe atrasado** (segura o braço armado — quem defende cedo erra o parry), **investida** de longe, **giro de 360°**, combos com **ritmo quebrado** que terminam pesado e golpes **imbloqueáveis** (aviso roxo ⚠ — só esquivando). Mini chefe e chefes ganharam repertório próprio e, enfurecidos, atacam mais rápido e com um golpe a mais.' },
+      { tag: 'Loot', titulo: 'Armas variadas de verdade', texto: 'Metade das armas das primeiras zonas era forçada a ser pistola/revólver (e o revólver ainda repetia na tabela) — vinha quase só revólver. Agora cada zona sorteia entre **facão, sabre, pistola, revólver, escopeta, rifle…** com pesos próprios.' },
+    ],
+    secoes: [
+      { icone: '⚓', nome: 'Mar', itens: ['Navios piratas (batalha, abordagem e navio-fantasma) **só aparecem depois que a jangada tem um canhão**; antes disso vêm só as balsas.', '**20% das ilhas têm UM canhão improvisado** jogado perto do acampamento (pegue, carregue e solde na jangada).', 'Navio de abordagem sem tripulação também afunda (antes ele fugia).'] },
+      { icone: '⚔', nome: 'Inimigos', itens: ['Defender o golpe imbloqueável quebra a guarda e você toma o dano cheio.', 'Quem fica só defendendo leva mais chutes e golpes imbloqueáveis.', 'Pancadas em área dos brutamontes e chefes soltam onda de choque no chão.'] },
+    ],
+  },
+  {
     id: '0.40', versao: 'v0.40', data: '30/11/2026', titulo: 'Combate corpo a corpo: mais impacto, parry e contra-ataque',
     destaques: [
       { tag: 'Parry', titulo: 'O "!" fica BRANCO na hora certa', texto: 'Quando o golpe do inimigo está chegando, o aviso **fica branco, cresce e dá um brilho sonoro** — defenda nesse instante. A janela ficou um pouco maior, mas **apertar a defesa sem parar** (spam) trava o parry por um instante.' },

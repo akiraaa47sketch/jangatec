@@ -29,6 +29,7 @@ export const NAVAL = {
   dmg: { ship: 24, piece: 42, splashR: 2.4, player: 30 },
   ship: { hp: [110, 140, 170, 200, 240], orbit: [40, 58], fireCd: [3.6, 5.6], spread: [0.085, 0.05], range: 120 },
   maxDuration: 330,           // depois disso os navios restantes fogem
+  crewSink: 12,               // s até o navio afundar depois que a tripulação inteira morre
 };
 export const GHOST = { hpMult: 1.9, ballMult: 0.35 };
 // OS TWINS (fim de jogo, a caminho do abrigo): dois navios lendários que tentam CERCAR a jangada —
@@ -505,6 +506,8 @@ export class Naval {
       twin: st.tw || 0,
     };
     if (s.twin) this._twinLook(s);
+    // navio de canhão: a tripulação de verdade (inimigos) fica no convés — some a de enfeite
+    if (!s.boarder && !s.twin) { s.gunned = true; for (const c of s.data.crew) c.visible = false; }
     if (s.ghost) { // navio-fantasma: casco translúcido esverdeado, velas rasgadas brilhando
       mesh.traverse((o) => {
         if (!o.isMesh || o.isSprite || !o.material || !o.material.color) return;
@@ -648,13 +651,24 @@ export class Naval {
     this._shipHitFx(s, point);
     // tripulação atordoada e o capitão manobra para sair da mira (zigue-zague por uns segundos)
     s.fireCd = Math.max(s.fireCd, 0) + 1.4; s.evadeT = 3.5 + Math.random() * 1.5; s.phase += 1.5 + Math.random() * 2;
-    if (s.hp <= 0) {
-      s.sinkT = 0.01;
-      this.G.net.send({ t: 'naval', k: 'sunk', id: s.id });
-      this._onSunk(s);
-      this._dropCrates(s);
-    }
+    if (s.hp <= 0) this._sinkShip(s, false);
     this._sendShips();
+  }
+  _sinkShip(s, send = true) {
+    if (s.sinkT > 0) return;
+    s.hp = 0; s.sinkT = 0.01; drawShipHp(s.data, 0);
+    this.G.net.send({ t: 'naval', k: 'sunk', id: s.id });
+    this._onSunk(s);
+    this._dropCrates(s);
+    if (send) this._sendShips();
+  }
+  // Tripulação inteira morta (invadida na espada, ou abatida de longe): o navio afunda sozinho
+  // CREW_SINK segundos depois — sem aviso, ele simplesmente vai a pique.
+  _crewCheck(s, dt) {
+    if (s.twin || s.sinkT > 0 || !(s.gunned || s.spawned)) return;
+    if (this.G.enemies.list.some((e) => e.ship === s && e.state !== 'dead')) { s.doomT = null; return; }
+    s.doomT = (s.doomT ?? NAVAL.crewSink) - dt;
+    if (s.doomT <= 0.001) this._sinkShip(s);
   }
   _shipHitFx(s, point) {
     drawShipHp(s.data, s.hp / s.max);
@@ -690,10 +704,11 @@ export class Naval {
       const side = count === 2 ? (i === 0 ? flank : -flank) : flank;
       const ahead = 120 + Math.random() * 50, lat = side * (70 + Math.random() * 40);
       const hp = G.enemies.partyMul() * NAVAL.ship.hp[Math.min(4, diff)] * (0.9 + Math.random() * 0.2);
-      this._spawnShip({
+      const s = this._spawnShip({
         id: `ship-${Date.now().toString(36)}-${i}`, x: boat.x + fx * ahead + rx * lat, z: boat.z + fz * ahead + rz * lat,
         yaw: boat.yaw + Math.PI + side * 0.4, hp, max: hp, side, R: between(NAVAL.ship.orbit), diff,
       });
+      G.enemies.spawnGunners(s);
     }
     this.active = true; this.battleT = 0;
     G.hud.msg(count === 1 ? '⚓ Um navio pirata no horizonte — às armas!' : '⚓ Dois navios piratas no horizonte — às armas!');
@@ -724,6 +739,7 @@ export class Naval {
   // navio comum. Vem atirando e encosta para a tripulação fantasma abordar.
   startGhost() {
     const G = this.G, boat = G.boat, diff = G.world.difficulty(boat.x, boat.z);
+    if (!this.cannons.length) return; // sem canhão na jangada: só a névoa, sem navio
     const fx = Math.sin(boat.yaw), fz = Math.cos(boat.yaw), rx = fz, rz = -fx, side = Math.random() < 0.5 ? 1 : -1;
     const ahead = 50 + Math.random() * 30, lat = side * (70 + Math.random() * 20);
     const hp = G.enemies.partyMul() * NAVAL.ship.hp[Math.min(4, diff)] * GHOST.hpMult;
@@ -772,8 +788,6 @@ export class Naval {
     const desired = d > 14 ? Math.atan2(dx, dz) : lerpAngle(boat.yaw, Math.atan2(dx, dz), d / 14);
     if (s.boarder && !s.retreat) { // abordagem: encosta e acompanha a jangada; foge quando a tripulação morre
       s.boardT += dt;
-      const crew = G.enemies.list.filter((e) => e.ship === s && e.state !== 'dead').length;
-      if (s.spawned && crew === 0 && s.boardT > 6) { s.retreat = true; G.hud.msg('O navio de abordagem está fugindo!'); }
     }
     let steer = desired;
     if (s.evadeT > 0) { s.evadeT -= dt; steer += Math.sin(this.t * 2.2 + s.phase) * 0.7; } // desvia em zigue-zague
@@ -795,7 +809,9 @@ export class Naval {
     } else this._setPlank(s, 0);
     // tiro
     s.fireCd -= dt;
-    if (!s.retreat && s.fireCd <= 0 && bd < NAVAL.ship.range && G.startup.departed && !(s.boarder && bd < 26)) { // abordagem: para de atirar ao encostar
+    // navio de canhão só atira com alguém nos canhões (invadido = todos foram defender o convés)
+    const manned = !s.gunned || G.enemies.list.some((e) => e.ship === s && e.state === 'gunner');
+    if (manned && !s.retreat && s.fireCd <= 0 && bd < NAVAL.ship.range && G.startup.departed && !(s.boarder && bd < 26)) { // abordagem: para de atirar ao encostar
       const n = [...this.ships.values()].filter((x) => x.sinkT <= 0).length;
       s.fireCd = between(NAVAL.ship.fireCd) * (n > 1 ? 1.35 : 1) * (s.boarder ? 0.85 : 1);
       const [lx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw);
@@ -1133,7 +1149,7 @@ export class Naval {
     if (host && this.active) {
       this.battleT += dt;
       if (this.battleT > NAVAL.maxDuration) for (const s of this.ships.values()) if (!s.retreat) { s.retreat = true; G.hud.msg('Os piratas estão fugindo!'); }
-      for (const s of this.ships.values()) if (s.sinkT <= 0) this._shipAI(s, dt);
+      for (const s of this.ships.values()) if (s.sinkT <= 0) { this._shipAI(s, dt); this._crewCheck(s, dt); }
       for (const s of [...this.ships.values()]) {
         const far = Math.hypot(s.x - G.boat.x, s.z - G.boat.z) > 260;
         if (s.sinkT > 17 || (s.retreat && far)) this._removeShip(s);

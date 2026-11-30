@@ -105,7 +105,7 @@ function bossLoot(kind) {
   if (kind === 'minigun') return { arma_minigun: 140, municao: 20, kit: 1, bandagem: 2 }; // a minigun vem com 140 balas
   if (['solda', 'gas', 'broca', 'raio'].includes(kind)) return { municao: 25, cartucho: 8, kit: 1, bandagem: 2, energetico: 1 }; // chefes da Leviatã
   const loot = { municao: 10, bandagem: 2, chocolate: 1 };
-  if (r < 0.35) loot['arma_' + ['revolver', 'facao', 'martelo'][(Math.random() * 3) | 0]] = 1;
+  if (r < 0.35) { const W = ['revolver', 'pistola', 'facao', 'sabre', 'escopeta', 'martelo']; loot['arma_' + W[(Math.random() * W.length) | 0]] = 1; }
   else if (r < 0.7) loot.kit = 1;
   return loot;
 }
@@ -392,8 +392,9 @@ export class Enemies {
       return;
     }
     const wave = this.pirateWave++;
-    // a partir da 2ª invasão, metade das vezes é um navio de abordagem (quem decide é o host)
-    if (wave >= 1 && Math.random() < 0.6 && G.naval && G.naval._isHost()) {
+    // a partir da 2ª invasão, metade das vezes é um navio de abordagem (quem decide é o host) —
+    // só depois que a jangada tem um CANHÃO instalado (antes disso vêm só balsas)
+    if (wave >= 1 && Math.random() < 0.6 && G.naval && G.naval._isHost() && G.naval.cannons.length) {
       G.naval.startBoarding();
       this.pirateSpawnTimer = between(PIRATE_BALANCE.interval);
       return;
@@ -428,6 +429,22 @@ export class Enemies {
       this._placeOnShip(e);
     }
   }
+  // Tripulação dos NAVIOS DE CANHÃO: fica nos canhões do convés. Se alguém invadir o navio, todos
+  // largam os canhões (o navio para de atirar) e defendem o convés. Tripulação toda morta = o navio
+  // afunda alguns segundos depois (naval.js).
+  spawnGunners(s) {
+    if (!this.auth) return;
+    const spots = [[1.2, 4.5], [-1.4, 0.2], [1.6, -2.6], [-0.6, -6.5], [-1.5, -3.8], [1.3, 1.9], [-1.2, 5.6]];
+    const n = Math.min(spots.length, 3 + Math.min(2, Math.floor((s.diff || 0) / 1.5)) + Math.floor((this.party - 1) / PARTY.extraPirateEvery));
+    for (let i = 0; i < n; i++) {
+      const id = `${s.id}-g${i}`;
+      if (this.G.world.collected.has(id)) continue;
+      const e = this.spawn(id, pirateType(s.diff || 0), null, s.x, s.z);
+      e.pirate = true; e.ship = s; e.onDeckOf = s; e.state = 'gunner';
+      e.deckX = spots[i][0]; e.deckZ = spots[i][1];
+      this._placeOnShip(e);
+    }
+  }
   // Navio encalhado na seca: a tripulação (que ainda não pulou) desce pelo costado e corre a pé.
   spawnDisembark(s) {
     if (!this.auth) return;
@@ -452,7 +469,7 @@ export class Enemies {
     e.body.vel.set(0, 0, 0); e.body.grounded = false;
   }
   _placeOnShip(e) {
-    const s = e.ship, [ox, oz] = rot(0, e.deckZ, s.yaw);
+    const s = e.ship, [ox, oz] = rot(e.deckX || 0, e.deckZ, s.yaw);
     e.body.pos.set(s.x + ox, s.y + SHIP.deck + 0.1, s.z + oz);
     e.mesh.position.copy(e.body.pos);
   }
@@ -881,6 +898,22 @@ export class Enemies {
     e.netPose = e.state === 'approach' ? 'row' : e.state === 'grapple' ? 'leap' : e.state === 'swim' ? 'swim' : 'walk'; e.netProg = 0; e.netSpd = 0;
     e.cd -= dt;
     if (e.skillHold > 0) e.skillHold -= dt; else e.skillPose = null;
+    if (e.state === 'gunner') { // nos canhões do navio de batalha
+      const s = e.ship;
+      if (!s || s.sinkT > 0) { this.damage(e, 9999); return; }
+      if (s.stranded) { this.toLand(e, s.x + Math.sin(s.yaw + Math.PI / 2) * 4, s.z + Math.cos(s.yaw + Math.PI / 2) * 4); return; }
+      // invadiram o navio: TODA a tripulação larga os canhões e vem defender o convés
+      if (s.alert || this.P.some((T) => !T.dead && this.G.naval.onShip(s, T.pos))) {
+        if (!s.alert) { s.alert = true; if (G.melee) G.melee.say(p.clone(), 'ALERTA!', '#ff6a4a', true); }
+        this._defendDeck(e); e.cd = 0.3 + Math.random() * 0.9; e.alertT = 0.4;
+        return;
+      }
+      this._placeOnShip(e);
+      e.yaw = lerpAngle(e.yaw, Math.atan2(boat.x - p.x, boat.z - p.z), Math.min(1, 4 * dt)); // de olho na jangada
+      e.mesh.rotation.y = e.yaw;
+      animateEnemy(e.mesh, 0, dt, 'walk', 0);
+      return;
+    }
     if (e.state === 'onShip') { // no navio esperando a vez de pular
       if (!e.ship || e.ship.sinkT > 0) { this.damage(e, 9999); return; }
       if (e.ship.stranded) { this.toLand(e, e.ship.x + Math.sin(e.ship.yaw + Math.PI / 2) * 4, e.ship.z + Math.cos(e.ship.yaw + Math.PI / 2) * 4); return; } // navio encalhado: desce e vai a pé
