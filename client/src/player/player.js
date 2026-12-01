@@ -176,6 +176,7 @@ export class Player {
     }
     if (this.mantle) { this.updateMantle(dt); this.syncMesh(0, dt); return; }
     if (G.naval && G.naval.manning) { G.naval.holdPlayer(b); this.syncMesh(0, dt); return; } // no canhão
+    if (G.naval && G.naval.zip) { G.naval.holdZip(b, dt); this.syncMesh(0, dt); return; } // atravessando pela corda do gancho (abordagem)
 
     const aiming = G.combat.aiming;
     const fwd = (inp.held('forward') ? 1 : 0) - (inp.held('back') ? 1 : 0);

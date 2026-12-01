@@ -82,6 +82,15 @@ export class Interact {
       if (d) consider(0.4, { label: `Pegar ${lootLabel(d.loot)}`, run: () => G.drops.take(d) });
     }
     // caixotes de loot boiando (navios afundados)
+    // abordagem: gancho da jangada até o navio (olhando para ele), barril de pólvora e volta
+    if (naval && naval.ships.size && !naval.zip) {
+      const keg = naval.kegNear(p);
+      if (keg) consider(0.3, { label: 'Acender o barril de pólvora (fuja!)', run: () => naval.lightFuse(keg) });
+      const back = naval.zipBackFrom();
+      if (back) consider(3, { label: 'Lançar gancho e voltar para a jangada', run: () => naval.startZipBack(back) });
+      const tgt = naval.boardTarget();
+      if (tgt) consider(3, { label: 'Lançar gancho e ABORDAR o navio', run: () => naval.startZip(tgt) });
+    }
     if (naval) {
       const crate = naval.nearestCrate();
       if (crate) consider(0.5, { label: 'Abrir caixote boiando', run: () => naval.takeCrate(crate) });

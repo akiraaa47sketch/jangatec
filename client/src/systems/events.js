@@ -14,7 +14,7 @@ import { clamp, clock, mulberry32 } from '../core/util.js';
 import { sea, eventHeight } from '../world/ocean.js';
 import { sfx, ambience } from '../core/sfx.js';
 import { SEA_KINDS, SEA_BALANCE } from './seaevents.js';
-import { EXTRA_KINDS, EXTRA_SEA } from './extraevents.js';
+import { EXTRA_KINDS, EXTRA_SEA, EXTRA_DRY } from './extraevents.js';
 import { setSeabedVortex } from '../world/seabed.js';
 import { SOS } from './sos.js';
 import { WORLD_LOOT_PARAMS } from './loot.js';
@@ -22,8 +22,9 @@ import { WORLD_LOOT_PARAMS } from './loot.js';
 // peso de cada evento no sorteio (1 = normal). Peixes-voadores: ~1/5 da chance dos outros.
 export const EVENT_WEIGHT = { peixes: 0.2, aguasvivas: 0.8, acampamento: 0.9 };
 export const EVENT_BALANCE = {
-  first: [50, 90],           // s depois da partida até o primeiro evento (cai no 1º mar cheio)
-  interval: [100, 165],      // s entre o fim de um evento e o próximo (antes 130–210)
+  first: [40, 70],           // s depois da partida até o primeiro evento (cai no 1º mar cheio)
+  interval: [75, 125],       // s entre o fim de um evento e o próximo (antes 100–165)
+  quiet: 0.05,               // chance de o mar simplesmente ficar quieto mais um pouco
   // onda gigante: uma MURALHA de água (fora da escala real, de propósito) — 16–24 m de altura
   tsunami: { speed: [15, 20], startDist: 380, A: [16, 24], sigma: [22, 30], damage: 22, knock: 8.5 },
   // R = raio do redemoinho, depth = fundura do funil d'água, pull = puxão (m/s), swirl = giro (m/s)
@@ -33,6 +34,11 @@ export const EVENT_BALANCE = {
   furacao: { push: 2.6, dur: [65, 85], pull: 2.3, swirl: 3.0, R: [140, 190], depth: [25, 35], ahead: 70, damage: 30 },
 };
 const between = ([a, b]) => a + Math.random() * (b - a);
+// eventos que dependem do mar cheio (os da seca — galeão, desembarque, areia — não; o navio-fantasma
+// é batalha naval, que já segura a maré no cheio; o SOS é só o aviso da plataforma)
+const WATER_EVENT = (k) => !EXTRA_DRY.includes(k) && k !== 'fantasma' && k !== 'sos';
+// dá para encurtar sem estragar (chefes e travessias com duração própria esperam a próxima maré)
+const SHORTENABLE = new Set(['tempestade', 'raios', 'furacao', 'tubaroes', 'neblina', 'aguasvivas']);
 const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 let dotTex = null;
@@ -96,6 +102,7 @@ export class Events {
     this.current = null;
     this.timer = between(EVENT_BALANCE.first);
     this.lastKind = null;
+    this.bag = [];
     this.shake = 0;
     this.flash = 0;
     this.impacted = false;
@@ -139,21 +146,49 @@ export class Events {
     if (G.naval && G.naval.active) { this.timer = 30; return; } // nada de onda/furacão no meio da batalha naval
     const tide = G.startup.tide.state; // só com o mar cheio e longe da próxima seca
     if (G.startup.waterLevel < 0.5 || (tide && (tide.phase.id === 'seco' || tide.nextIn < 35))) { this.timer = 10; return; }
-    // quase nunca repete o mesmo tipo em seguida; às vezes o mar simplesmente fica quieto
-    if (Math.random() < 0.1) { this.timer = between([45, 90]); return; }
+    // às vezes o mar simplesmente fica quieto
+    if (Math.random() < EVENT_BALANCE.quiet) { this.timer = between([30, 60]); return; }
     // chefes do mar (kraken, navio-fantasma) só do meio da rota em diante
     const prog = Math.min(1, Math.hypot(G.boat.x, G.boat.z) / (4 * WORLD_LOOT_PARAMS.diffStep));
     // SOS da plataforma de petróleo: só no fim da jornada, uma de cada vez (e no máximo 2 por partida)
     const sosOk = prog >= SOS.minProgress && !G.sos.rig && G.sos.done < 3;
-    const campOk = G.extra && G.extra.campSpot(); // acampamento abandonado: só com ilha vazia à frente
-    const kinds = ['tsunami', 'furacao', 'tempestade', ...SEA_KINDS, 'fantasma', ...EXTRA_SEA.filter((k) => k !== 'acampamento' || campOk), ...(sosOk ? ['sos', 'sos', 'sos'] : [])].filter((k) => !((k === 'kraken' || k === 'fantasma') && prog < 0.2)), others = kinds.filter((k) => k !== this.lastKind);
-    // sorteio com PESO: peixes-voadores bem raros; o resto igual (ver EVENT_WEIGHT)
-    const pool = Math.random() < 0.88 && others.length ? others : kinds, w = (k) => EVENT_WEIGHT[k] ?? 1;
-    let roll = Math.random() * pool.reduce((s, k) => s + w(k), 0), kind = pool[pool.length - 1];
-    for (const k of pool) { roll -= w(k); if (roll <= 0) { kind = k; break; } }
+    const kind = sosOk && Math.random() < 0.3 ? 'sos' : this._drawKind(prog);
+    if (!kind) { this.timer = 10; return; }
     const ev = this.make(kind, t);
     if (!ev) { this.timer = 10; return; }
+    // eventos de ÁGUA precisam acabar antes da seca (senão sobravam ondas gigantes no mar seco):
+    // encurta o evento para caber no mar cheio; se não couber nem encurtado, espera a próxima maré
+    if (WATER_EVENT(kind) && tide) {
+      const room = tide.nextIn - 8;
+      if (ev.dur > room) {
+        if (!SHORTENABLE.has(kind) || room < 35) { this.bag.push(kind); this.timer = 10; return; }
+        ev.dur = room;
+      }
+    }
     this.begin(ev, true);
+  }
+  // "Baralho" de eventos: cada tipo sai UMA vez antes de qualquer um repetir (variedade garantida,
+  // sem sequência do mesmo evento). O primeiro da partida evita o primeiro da partida anterior.
+  _drawKind(prog) {
+    const G = this.G, campOk = G.extra && G.extra.campSpot(); // acampamento: só com ilha vazia à frente
+    const ok = (k) => !((k === 'kraken' || k === 'fantasma') && prog < 0.2) && (k !== 'acampamento' || campOk);
+    let avail = this.bag.filter(ok);
+    if (!avail.length) { // baralho novo (peixes-voadores entram só às vezes: são os mais raros)
+      this.bag = ['tsunami', 'furacao', 'tempestade', ...SEA_KINDS, 'fantasma', ...EXTRA_SEA].filter((k) => k !== 'peixes' || Math.random() < EVENT_WEIGHT.peixes * 2);
+      avail = this.bag.filter(ok);
+    }
+    let pool = avail.filter((k) => k !== this.lastKind);
+    if (!this.lastKind) { // primeiro evento da partida: diferente do primeiro da partida anterior
+      let prev = null; try { prev = localStorage.getItem('jangatec.firstEvent'); } catch { /* sem storage */ }
+      const fresh = pool.filter((k) => k !== prev);
+      if (fresh.length) pool = fresh;
+    }
+    if (!pool.length) pool = avail;
+    if (!pool.length) return null;
+    const kind = pool[Math.floor(Math.random() * pool.length)];
+    this.bag.splice(this.bag.indexOf(kind), 1);
+    if (!this.lastKind) { try { localStorage.setItem('jangatec.firstEvent', kind); } catch { /* sem storage */ } }
+    return kind;
   }
   make(kind, t) {
     if (EXTRA_KINDS.includes(kind)) return this.G.extra ? this.G.extra.make(kind, t) : null;
@@ -267,6 +302,13 @@ export class Events {
     const amb = !e || e.kind === 'sos' ? 0 : e.kind === 'tempestade' || e.kind === 'raios' ? 1 : e.kind === 'furacao' ? 0.85 : e.kind === 'peixes' ? 0.1 : 0.35;
     this.ambK = (this.ambK || 0) + (amb - (this.ambK || 0)) * Math.min(1, dt * 0.5);
     ambience(this.ambK, G.startup && G.startup.waterLevel < 0.5 ? 0.15 : 1);
+    // trava de segurança: o mar secou com um evento de água ainda rolando → ele acaba (sem ondas
+    // gigantes nem raios no mar seco); vale para todos os clientes (a maré sai do relógio comum)
+    const tideNow = G.startup.tide && G.startup.tide.state;
+    if (e && WATER_EVENT(e.kind) && tideNow && tideNow.phase.id === 'seco' && !(G.naval && G.naval.holdK > 0)) {
+      this._end();
+      return;
+    }
     if (e) {
       if (t > e.t0 + e.dur) this._end();
       else if (e.kind === 'tsunami') this._updateTsunami(e, dt, t);

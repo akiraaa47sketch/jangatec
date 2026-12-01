@@ -8,7 +8,7 @@ import { woodTexture, woodBump, repeated, scaleBoxUVs } from '../world/textures.
 import { CFG } from '../config.js';
 import { makeEnemyPill, animateEnemy } from './evilpills.js';
 import { inRoom } from '../world/camp.js';
-import { SHIP } from '../world/navalmodels.js';
+import { SHIP, shipHalfWidth } from '../world/navalmodels.js';
 import { SIEGE } from './siege.js';
 const SIEGE_MORTAR = () => SIEGE.mortar;
 import { ZONES, zoneOf } from './zones.js';
@@ -84,6 +84,8 @@ export const COMBAT_DIRECTOR = {
 export const PARTY = { hp: 0.12, bossHp: 0.2, extraPirateEvery: 2 };
 // Inimigos ARMADOS: dano por zona (Zona Pirata bem mais leve), pontaria que "esquenta" (os primeiros
 // tiros depois de te ver saem tortos) e erro maior com a distância e com você se mexendo.
+// tripulação dos navios de canhão: z dos 4 canhões de cada bordo, z dos mosqueteiros na amurada
+export const CREW = { gunZ: [-4.2, -1.6, 1.0, 3.4], musketZ: [5.6, -6.0], walk: 2.8, musketRange: 65, musketCd: [4.5, 7], aimTell: 1.1, reload: [5, 7.5] };
 export const RANGED = {
   dmgByDiff: [0.55, 0.7, 0.78, 1, 1],  // dificuldade 0–4 (0–1 = Zona Pirata, 2 = Zona Militar)
   aimTime: 1.6,                         // s vendo você até a pontaria chegar no máximo
@@ -436,14 +438,62 @@ export class Enemies {
     if (!this.auth) return;
     const spots = [[1.2, 4.5], [-1.4, 0.2], [1.6, -2.6], [-0.6, -6.5], [-1.5, -3.8], [1.3, 1.9], [-1.2, 5.6]];
     const n = Math.min(spots.length, 3 + Math.min(2, Math.floor((s.diff || 0) / 1.5)) + Math.floor((this.party - 1) / PARTY.extraPirateEvery));
+    let guns = 0, muskets = 0;
     for (let i = 0; i < n; i++) {
       const id = `${s.id}-g${i}`;
       if (this.G.world.collected.has(id)) continue;
-      const e = this.spawn(id, pirateType(s.diff || 0), null, s.x, s.z);
+      // papéis: 3º e 6º são MOSQUETEIROS (atiram em quem está na jangada); o resto opera os canhões
+      const musket = i === 2 || i === 5;
+      const e = this.spawn(id, musket ? 'pistoleiro' : pirateType(s.diff || 0), null, s.x, s.z);
       e.pirate = true; e.ship = s; e.onDeckOf = s; e.state = 'gunner';
       e.deckX = spots[i][0]; e.deckZ = spots[i][1];
+      e.role = musket ? 'musket' : 'gun'; e.slot = musket ? muskets++ : guns++ % CREW.gunZ.length;
+      e.reloadT = 1 + Math.random() * 2; e.musketT = 3 + Math.random() * 3; e.gunReady = false;
       this._placeOnShip(e);
     }
+  }
+  // Tripulante no convés do navio de canhão (host): anda até o canhão do bordo virado para a jangada,
+  // soca a pólvora (recarga), fica pronto e o navio só dispara pelas portinholas com alguém pronto
+  // nelas. Mosqueteiros vão para a amurada e atiram em quem está na jangada. Acerto no casco derruba.
+  _crewTick(e, dt) {
+    const s = e.ship, p = e.body.pos, G = this.G, side = s.facing || 1;
+    const z = e.role === 'gun' ? CREW.gunZ[e.slot] : CREW.musketZ[e.slot % CREW.musketZ.length];
+    const tx = side * (shipHalfWidth(z) - 0.8), tz = z;
+    // atravessa o convés pelo meio (não corta caminho por cima da amurada)
+    let gx = tx, gz = tz;
+    if (Math.sign(e.deckX) !== Math.sign(tx) && Math.abs(e.deckX) > 0.4) { gx = 0; gz = e.deckZ + (tz - e.deckZ) * 0.5; }
+    const dx = gx - e.deckX, dz = gz - e.deckZ, d = Math.hypot(dx, dz);
+    let pose = 'walk', spd = 0, prog = 0;
+    if (e.staggerT > 0) { e.staggerT -= dt; pose = 'stagger'; prog = 1 - e.staggerT / 0.6; }
+    else if (d > 0.08) {
+      const step = Math.min(d, CREW.walk * dt);
+      e.deckX += dx / d * step; e.deckZ += dz / d * step; spd = CREW.walk;
+      e.gunReady = false;
+      const [wx, wz] = rot(dx, dz, s.yaw);
+      e.yaw = lerpAngle(e.yaw, Math.atan2(wx, wz), Math.min(1, 10 * dt));
+    } else {
+      e.yaw = lerpAngle(e.yaw, Math.atan2(G.boat.x - p.x, G.boat.z - p.z), Math.min(1, 5 * dt)); // de frente para a jangada
+      if (e.role === 'gun') {
+        if (e.reloadT > 0) { e.reloadT -= dt; pose = 'hammer'; prog = (e.reloadT * 1.6) % 1; e.gunReady = false; } // socando a pólvora
+        else { e.gunReady = true; e.gunSide = side; pose = 'aim'; }
+      } else {
+        const T = this.pickTarget(e); e.tgt = T;
+        const dist = Math.hypot(T.pos.x - p.x, T.pos.z - p.z);
+        if (e.musketT > 0) { e.musketT -= dt; pose = e.musketT > CREW.musketCd[0] - 1.2 ? 'reload' : 'walk'; }
+        if (e.musketT <= CREW.aimTell && dist < CREW.musketRange && !T.dead && !T.downed) pose = 'aim'; // aviso: mirando
+        if (e.musketT <= 0) {
+          e.musketT = between(CREW.musketCd);
+          if (dist < CREW.musketRange && !T.dead && !T.downed) {
+            e.los = this.hasLos(e); e.aim = RANGED.aimTime * 0.6; e.burstLeft = 1; e.burstT = 0;
+            this._burst(e, T, dist, dt);
+          }
+        }
+      }
+    }
+    this._placeOnShip(e);
+    e.mesh.rotation.y = e.yaw;
+    e.netPose = pose; e.netSpd = spd; e.netProg = prog;
+    animateEnemy(e.mesh, spd, dt, pose, prog);
   }
   // Navio encalhado na seca: a tripulação (que ainda não pulou) desce pelo costado e corre a pé.
   spawnDisembark(s) {
@@ -908,10 +958,7 @@ export class Enemies {
         this._defendDeck(e); e.cd = 0.3 + Math.random() * 0.9; e.alertT = 0.4;
         return;
       }
-      this._placeOnShip(e);
-      e.yaw = lerpAngle(e.yaw, Math.atan2(boat.x - p.x, boat.z - p.z), Math.min(1, 4 * dt)); // de olho na jangada
-      e.mesh.rotation.y = e.yaw;
-      animateEnemy(e.mesh, 0, dt, 'walk', 0);
+      this._crewTick(e, dt);
       return;
     }
     if (e.state === 'onShip') { // no navio esperando a vez de pular
