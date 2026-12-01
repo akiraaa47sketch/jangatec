@@ -601,8 +601,8 @@ const proceduralRevolver = () => {
   add(g, box(0.014, 0.012, 0.2, MAT.black, 0, 0.066, -0.15));
   add(g, box(0.008, 0.014, 0.01, MAT.black, 0, 0.075, -0.235)); // massa de mira
   add(g, box(0.014, 0.014, 0.02, MAT.black, 0, 0.073, 0.052));  // alça
-  const hammer = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.075, 0.07); hammer.rotation.x = -0.5;
-  add(g, hammer);
+  const hammer = new THREE.Group(); hammer.position.set(0, 0.06, 0.065); g.add(hammer);
+  const hb = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.015, 0.005); hb.rotation.x = -0.5; hammer.add(hb);
   const rdY = redDot(g, 0.074, 0.005);
   const muzzle = new THREE.Vector3(0, 0.046, -0.255);
   return {
@@ -611,9 +611,40 @@ const proceduralRevolver = () => {
     gripR: { p: [0, -0.08, 0.085], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.085], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, -0.02],
-    parts: { crane: cyl.crane, cyl },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
+
+// Cão do revólver: no GLB ele faz parte da malha do corpo. Separa os triângulos da região do cão
+// (caixa no espaço da arma) numa malha própria que gira num pino; o corpo fica com o resto. As
+// geometrias novas reaproveitam os mesmos atributos (só o índice muda) e ficam em cache.
+const HAMMER = { box: [-0.012, 0.012, -0.016, 0.015, 0.05, 0.09], pivot: [0, -0.022, 0.044] };
+const hammerCache = new WeakMap();
+function splitHammer(corpo) {
+  const src = corpo.geometry;
+  let c = hammerCache.get(src);
+  if (!c) {
+    corpo.updateMatrix();
+    const pos = src.attributes.position, idx = src.index.array, v = new THREE.Vector3(), b = HAMMER.box;
+    const inBox = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(corpo.matrix);
+      inBox[i] = v.x > b[0] && v.x < b[1] && v.y > b[2] && v.y < b[3] && v.z > b[4] && v.z < b[5] ? 1 : 0;
+    }
+    const ham = [], rest = [];
+    for (let t = 0; t < idx.length; t += 3) (inBox[idx[t]] && inBox[idx[t + 1]] && inBox[idx[t + 2]] ? ham : rest).push(idx[t], idx[t + 1], idx[t + 2]);
+    const mk = (list) => { const g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(list); g.boundingSphere = src.boundingSphere; g.boundingBox = src.boundingBox; return g; };
+    c = { ham: mk(ham), rest: mk(rest), n: ham.length / 3 };
+    hammerCache.set(src, c);
+  }
+  if (!c.n) return null;
+  corpo.geometry = c.rest;
+  const pivot = new THREE.Group(); pivot.position.fromArray(HAMMER.pivot);
+  const mesh = new THREE.Mesh(c.ham, corpo.material);
+  mesh.position.copy(corpo.position).sub(pivot.position); mesh.quaternion.copy(corpo.quaternion); mesh.scale.copy(corpo.scale);
+  pivot.add(mesh); corpo.parent.add(pivot);
+  return pivot; // rotation.x: 0 = engatilhado (como no modelo), negativo = caído para a frente
+}
 
 // Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é o modelado acima
 // (buildCylinder): abre para a esquerda no braço, gira e ejeta os estojos.
@@ -626,6 +657,7 @@ SPECS.revolver = () => {
   // escondido e no lugar entra o tambor modelado, encaixado na janela da armação
   if (m.parts.tambor) m.parts.tambor.visible = false;
   const cyl = buildCylinder(g, { center: [-0.0006, -0.016, 0.0106], R: 0.0335, L: 0.041 });
+  const hammer = m.parts.corpo ? splitHammer(m.parts.corpo) : null;
   const rdY = redDot(g, 0.028, -0.005); // sobre a ponte do armação, logo à frente do cão
   const muzzle = new THREE.Vector3(0, 0.046, -0.215);
   return {
@@ -634,7 +666,7 @@ SPECS.revolver = () => {
     gripR: { p: [0, -0.08, 0.09], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.09], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, 0.0],
-    parts: { crane: cyl.crane, cyl },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
 

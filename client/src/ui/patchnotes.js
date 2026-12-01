@@ -5,6 +5,14 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.48', versao: 'v0.48', data: '01/12/2026', titulo: 'Engatilhar e mirar de verdade',
+    destaques: [
+      { tag: 'Armas', titulo: 'Revólver engatilha', texto: 'A cada tiro o **cão cai** e o personagem **puxa o cão de volta com o polegar** para engatilhar — o **tambor gira junto**, uma câmara por vez, como num revólver de verdade.' },
+      { tag: 'Animação', titulo: 'Mira em 3ª pessoa', texto: 'Ao mirar (ou logo depois de atirar) a pílula **traz a arma até a frente do rosto**, com a mira na **linha do olho** e a outra mão apoiando: pistola e revólver de braços esticados, rifle e escopeta encostados no ombro.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.47', versao: 'v0.47', data: '01/12/2026', titulo: 'Braços de desenho animado',
     destaques: [
       { tag: 'Visual', titulo: 'Luvas e braços novos', texto: 'As mãos viraram **luvas de desenho animado** (3 dedos + polegar, com o punho dobrado da luva) e o braço em 1ª pessoa virou uma **mangueira fina**, no mesmo estilo da pílula. Continuam na **cor das luvas** escolhida e fechando os dedos no cabo de cada arma, na 1ª e na 3ª pessoa.' },

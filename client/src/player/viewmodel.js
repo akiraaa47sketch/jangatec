@@ -198,6 +198,9 @@ function revTimeline(pl) {
 }
 // ombros baixos e para fora: o braço (mangueira) entra pela borda de baixo da tela em vez de passar
 // colado na câmera (de perto ele parecia gigante)
+// engatilhar o revólver: duração (cabe entre dois tiros: rate 0,38 s), ângulo do cão caído, polegar no cão
+const COCK = { dur: 0.34, fall: -0.42 };
+const TH_COCK = [0.55, -0.95, 0.65];
 const SHOULDER = { R: V(0.25, -0.44, 0.1), L: V(-0.25, -0.44, 0.1) };
 const POLE = { R: V(0.75, -0.8, 0.35), L: V(-0.75, -0.8, 0.35) };
 const REST_R = { p: V(0.23, -0.35, -0.36), r: [0.55, -0.15, -0.35], c: [0.55, 0.55, 0.55, 0.55], t: [0.2, -0.2, 0.3] };
@@ -333,7 +336,7 @@ export class ViewModel {
       spec.flashMesh.rotation.z = Math.random() * Math.PI * 2;
     }
     if (!spec) return;
-    if (spec.parts && spec.parts.cyl) { this.cylSt[((this.cylIdx % 6) + 6) % 6] = 's'; this.cylIdx++; }
+    if (spec.parts && spec.parts.cyl) { this.cylSt[((this.cylIdx % 6) + 6) % 6] = 's'; this.cylIdx++; this.cock = { t: 0 }; } // cão cai; o polegar engatilha de novo
     if (spec.reload === 'shotgun') this.cycle = { t: -0.22, dur: 0.5, kind: 'pump', ejected: false };
     else if (spec.boltAction) this.cycle = { t: -0.3, dur: 0.55, kind: 'bolt', ejected: false };
     else if (spec.eject) this.spawnCase(spec);
@@ -388,7 +391,7 @@ export class ViewModel {
       if (p.mag) { p.mag.visible = !this.spec.magHidden; p.mag.position.set(0, 0, 0); p.mag.rotation.set(0, 0, 0); }
       if (p.pump) p.pump.position.z = 0;
       if (p.slide) p.slide.position.z = 0;
-      if (p.cyl) { p.cyl.crane.rotation.z = 0; p.cyl.star.position.z = 0; p.cyl.spin.rotation.z = this.cylAng = -this.cylIdx * Math.PI / 3; }
+      if (p.cyl) { p.cyl.crane.rotation.z = 0; p.cyl.star.position.z = 0; p.cyl.spin.rotation.z = this.cylAng = -this.cylIdx * Math.PI / 3; this.cock = null; }
     }
     this.cycle = null; this.swingDur = 0;
     this.trail.setWeapon(this.weaponRoot, this.spec && this.spec.type === 'melee' ? this.spec.group : null);
@@ -489,6 +492,7 @@ export class ViewModel {
     if (this.reachT >= 0) { this.reachT += dt / 0.5; if (this.reachT >= 1) this.reachT = -1; }
     wt.reach = this.reachT >= 0 ? Math.sin(Math.PI * this.reachT) : approach(wt.reach, 0, dt * 6);
 
+    this.tickCock(dt);
     // ---- recarga ----
     let reloadP = -1;
     if (this.debug.reloadP != null) reloadP = this.debug.reloadP;
@@ -554,6 +558,8 @@ export class ViewModel {
     R[0] += (melee ? -0.35 : -0.75) * sp; R[1] += (melee ? 0.3 : 0.7) * sp; R[2] += -0.12 * sp;
     P[1] += Math.sin(bp * 2) * 0.01 * sp * this.bobAmp;
 
+    // engatilhar o revólver: a arma cede um pouco para o lado enquanto o polegar puxa o cão
+    if (this.cockThumb) { const k = this.cockThumb; R[2] += 0.11 * k; R[1] -= 0.04 * k; R[0] += 0.05 * k; P[1] += 0.006 * k; P[0] -= 0.006 * k; }
     // molas: recuo / tranco / aterrissagem
     P[2] += kickZ + hit * 0.05; P[1] += kickY + land * 0.05 - hit * 0.02;
     R[0] += kRx + hit * 0.25; R[1] += kRy; R[2] += kRz;
@@ -632,7 +638,7 @@ export class ViewModel {
     }
     this.updateCycle(dt, spec, parts);
     if (reload) this.applyReloadParts(spec, parts, reloadP, wt.reload);
-    if (parts.cyl) this.updateCylinder(dt, parts.cyl);
+    if (parts.cyl) this.updateCylinder(dt, parts.cyl, parts.hammer);
     this.weaponRoot.updateMatrixWorld(true);
     if (parts.cyl) this.revDrops(parts.cyl);
     // rastro só na parte rápida do golpe (do fim da preparação até o fim do acompanhamento)
@@ -660,6 +666,7 @@ export class ViewModel {
       const trigger = this.flashT > 0 ? 0.65 : (gr.idx != null ? gr.idx : gr.c);
       hands[0].c = [trigger, gr.c, gr.c, gr.c];
       if (gr.th) hands[0].t = gr.th.slice();
+      if (this.cockThumb) hands[0].t = lerpArr(hands[0].t, TH_COCK, this.cockThumb); // polegar sobe até o cão
       if (gr.jm && this.hands[0].real) hands[0].jm = gr.jm; // dobra por junta (só a mão 3D)
     } else {
       const r = REST_R;
@@ -968,8 +975,19 @@ export class ViewModel {
   }
   // Tambor: gira até a câmara da vez, abre no braço, extrator empurra, e mostra em cada câmara
   // bala, estojo vazio ou nada (a câmara `idx` está embaixo do cão; as seguintes ainda vão disparar).
-  updateCylinder(dt, cyl) {
-    const r = this.rev, target = -this.cylIdx * Math.PI / 3;
+  // Depois de cada tiro: o cão já caiu; o polegar sobe, puxa o cão para trás (o tambor gira junto,
+  // como num revólver de verdade) e volta para o cabo. debug.cockU congela a animação (0..1).
+  tickCock(dt) {
+    const c = this.cock;
+    let u = this.debug.cockU != null ? this.debug.cockU : null;
+    if (u == null && c) { c.t += dt; u = c.t / COCK.dur; if (u >= 1) { this.cock = null; u = null; } }
+    if (u == null) { this.cockThumb = 0; this.cockPull = 1; return; }
+    this.cockThumb = smooth(ramp(u, 0.1, 0.36)) - smooth(ramp(u, 0.82, 1));
+    this.cockPull = smooth(ramp(u, 0.4, 0.78));                       // 0 = cão caído, 1 = engatilhado
+  }
+  updateCylinder(dt, cyl, hammer) {
+    const r = this.rev, target = -(this.cylIdx - 1 + (this.cockPull ?? 1)) * Math.PI / 3;
+    if (hammer) hammer.rotation.x = COCK.fall * (1 - (this.cockPull ?? 1));
     this.cylAng += (target - this.cylAng) * Math.min(1, dt * 28);
     cyl.spin.rotation.z = this.cylAng;
     cyl.crane.rotation.z = r ? r.open * cyl.open : 0;

@@ -111,6 +111,7 @@ const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _qa = new THREE.Quat
 const _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _s1 = new THREE.Vector3();
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const smooth = (x) => x * x * (3 - 2 * x);
+const ADS_EYE_Y = 0.36; // altura do olho no corpo da pílula (o rosto fica no alto da cápsula, R = 0,5)
 const eQ = (r) => new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2]));
 
 // quaternion da arma (espaço da pílula) com o cano (-Z) em `dir` e o topo (+Y) perto de `up`
@@ -217,7 +218,7 @@ function poseWeaponHandsInner(pill, dt) {
   if (!hands || !hands.R) return;
   const hR = hands.R, hL = hands.L, armL = parts.armL, uR = restHolder(hR), uL = hL ? restHolder(hL) : null;
   // tudo de volta ao normal (a pose de cada quadro parte daqui)
-  hR.holder.quaternion.copy(uR.restQ);
+  hR.holder.quaternion.copy(uR.restQ); hR.holder.position.copy(uR.restP || (uR.restP = hR.holder.position.clone())); // a mira leva a mão até o rosto: volta todo quadro
   if (hL) { hL.holder.quaternion.copy(uL.restQ); hL.holder.scale.setScalar(uL.restS); hL.holder.position.copy(uL.restP || (uL.restP = hL.holder.position.clone())); }
   if (armL.scale.x !== 1) armL.scale.setScalar(1);
   ud.leftCurl = null;
@@ -251,6 +252,24 @@ function poseWeaponHandsInner(pill, dt) {
   const q = parentW.invert().multiply(wantHolderW);
   hR.holder.quaternion.copy(uR.restQ).slerp(q, ud.gunW);
   hR.holder.updateMatrixWorld(true);
+
+  // ---- mira de verdade: arma na frente do rosto, com a mira na linha do olho ----
+  // (o pulso já aponta o cano para onde a câmera olha; aqui a mão é levada até a mira ficar logo à
+  // frente do olho — pistola de braços esticados, arma longa encostada no rosto)
+  ud.adsW = Math.min(1, Math.max(0, (ud.adsW || 0) + (pose === 'aim' ? dt * 7 : -dt * 9)));
+  if (ud.adsW > 0.001 && spec.sightY != null) {
+    const ads = smooth(ud.adsW), p = ud.parts, bs = p.body.getWorldScale(_s1).x;
+    const aimW = _p2.copy(ud.gunDir).applyQuaternion(pillQ).normalize();
+    const eye = p.body.localToWorld(_p1.set(long ? -0.1 : -0.04, ADS_EYE_Y, 0.5));
+    const kk = ud.kick || 0;
+    const want = eye.addScaledVector(aimW, ((long ? 0.2 : 0.62) - kk * 0.12) * bs);
+    want.y += kk * 0.03 * bs;
+    gunObj.updateMatrixWorld(true);
+    const sight = new THREE.Vector3(0, spec.sightY, long ? -0.05 : 0).applyMatrix4(gunObj.matrixWorld);
+    const hp = hR.holder.getWorldPosition(new THREE.Vector3()).addScaledVector(want.sub(sight), ads);
+    hR.holder.position.copy(hR.holder.parent.worldToLocal(hp));
+    hR.holder.updateMatrixWorld(true);
+  }
 
   // ---- 2/3) mão esquerda ----
   if (!hL || !spec.gripL) return;
