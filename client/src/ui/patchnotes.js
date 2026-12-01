@@ -5,6 +5,16 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.50', versao: 'v0.50', data: '01/12/2026', titulo: 'Combate reformulado',
+    destaques: [
+      { tag: 'Combate', titulo: 'Mais rápido e pesado', texto: 'Combo de **4 golpes** (corte, revés, estocada e um **final que arremessa**), quase sem gastar fôlego. **Todo golpe limpo atordoa** e corta o ataque que o inimigo estava armando. Os inimigos **não seguram mais tudo** na defesa: a guarda **racha** e quebra no 3º golpe seguido. A câmera **acompanha o alvo** durante a luta (bem mais forte no celular) e no celular o **DEFENDER é segurar** (toque rápido = parry).' },
+      { tag: 'Combate', titulo: 'Chute voador e golpe aéreo', texto: 'O **chute arremessa**: voando, o inimigo bate na parede (**PAREDE!**), derruba quem estiver no caminho (**STRIKE!**) e pode cair **no mar** pela borda da jangada. **Pule e ataque** para o **golpe aéreo**: você cai esmagando, com onda de choque em volta. Inimigo morto **voa longe** e o último da luta cai em **câmera lenta**.' },
+      { tag: 'Inimigos', titulo: 'Inimigos que pressionam', texto: 'Até **2 atacam juntos** e os outros rodeiam bem mais perto. Novo ataque de **SALTO** (cai em cima de você). Golpes pesados, giros e saltos têm **ARMADURA**: golpe leve não para — esquive, defenda ou use pesado/chute. Quem apanha **4 golpes seguidos REVIDA**: bata 3 ou 4 vezes e se defenda.' },
+      { tag: 'Combate', titulo: 'Estilo e Fúria', texto: 'Perto da mira aparece o seu **ESTILO** (D → **S — SELVAGEM**): sobe **variando os golpes**, cai quando você apanha e aumenta um pouco o dano. A **FÚRIA** enche lutando; cheia, aperte **[R]** (no celular, o botão **FÚRIA**) para **8 s** de golpes mais rápidos e fortes que **atravessam guarda e armadura** e devolvem vida — o grito ainda arremessa quem estiver em volta.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.49', versao: 'v0.49', data: '01/12/2026', titulo: 'Abordagem e tripulação de verdade',
     destaques: [
       { tag: 'Naval', titulo: 'Aborde os navios', texto: 'Na jangada, olhe para um navio pirata a até **60 m** e aperte **[E]** para **lançar o gancho e atravessar pela corda** até o convés. Lá dá para **matar a tripulação inteira** (o navio afunda sozinho) ou **acender o barril de pólvora da proa** — 6 segundos depois ele explode e o navio vai a pique. **[E]** no convés lança o gancho de volta para a jangada. Navio tomado por abordagem solta **2 caixotes a mais**.' },

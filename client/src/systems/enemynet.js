@@ -8,13 +8,13 @@
 //   • Criaturas dos eventos do mar são simuladas em todos (mesma semente); o dano vai por 'chit'.
 // Se o host sair, o novo host "adota" as réplicas e continua a simulação.
 import * as THREE from '../three.js';
-import { lerpAngle } from '../core/util.js';
+import { lerpAngle, clamp } from '../core/util.js';
 import { animateEnemy } from './evilpills.js';
 import { ghostify } from './enemies.js';
 import { sfx } from '../core/sfx.js';
 
 const MS = ['idle', 'windup', 'strike', 'recover', 'guard', 'stagger', 'clashed', 'evade'];
-const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw', 'swim', 'reload', 'hammer'];
+const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw', 'swim', 'reload', 'hammer', 'jump'];
 const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
 const SEND_EVERY = 0.1, RANGE = 140;
 
@@ -140,8 +140,12 @@ export class EnemyNet {
       case 'emod': { // host: empurrão / atordoado / choque de lâminas causado por um aliado
         if (!E.auth) return;
         const e = E.byId(m.id); if (!e || e.state === 'dead' || e.creature) return;
-        if (Array.isArray(m.kn)) e.knock = { x: +m.kn[0] || 0, z: +m.kn[1] || 0 };
+        if (Array.isArray(m.kn)) e.knock = { x: clamp(+m.kn[0] || 0, -16, 16), z: clamp(+m.kn[1] || 0, -16, 16) };
+        if (Number.isFinite(m.up) && m.up > 0 && !e.def.boss) { // arremessado por um aliado: voa e bate em paredes/outros
+          e.body.vel.y = Math.min(6, m.up); e.body.grounded = false; e.flyT = 0.75; e.flyBy = m.from || 'remote'; e.flyHit = new Set([e]);
+        }
         if (Number.isFinite(m.st)) G.melee.staggerEnemy(e, Math.min(2.5, m.st));
+        if (Number.isFinite(m.hs)) G.melee.hitstunEnemy(e, Math.min(1.5, m.hs));
         if (Array.isArray(m.cl)) G.melee.clashEnemy(e, +m.cl[0] || 0, +m.cl[1] || 0);
         break;
       }
