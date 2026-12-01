@@ -1,22 +1,29 @@
 // Combate corpo a corpo entre jogador e inimigos.
-// Jogador: golpe leve (sai no clique, combo de 3, cliques guardados emendam), pesado (segurar o clique
-// depois do leve e soltar), bloqueio (botão direito; bloquear antes do impacto = finta), parry
-// (bloquear no instante do golpe), chute que quebra a guarda, esquiva com invencibilidade.
-// Espada com espada: acertar enquanto o inimigo também está golpeando faz as lâminas se chocarem.
-// Inimigos: avisam antes de bater (luva brilhando + "!"/"!!"), golpeiam e ficam vulneráveis;
-// alguns defendem, todos podem ficar atordoados; rodeiam o jogador, só 1 ataca por vez e os demais esperam a vez mais afastados.
-// Parry: o "!" do inimigo fica BRANCO (com um brilho sonoro) no momento certo de defender. Apertar a
-// defesa sem parar (spam) fecha a janela do parry por um instante. Parry ou esquiva perfeita abrem uma
-// RIPOSTA: o próximo golpe leve vira uma estocada devastadora. Golpe logo depois de esquivar = INVESTIDA.
-// Acertos seguidos sem apanhar sobem o COMBO (um pouco mais de dano).
+// Jogador: combo leve de 4 golpes (cliques guardados emendam; quase não gasta fôlego), pesado (segurar o
+// clique depois do leve e soltar), GOLPE AÉREO (atacar no ar: cai esmagando, onda de choque), bloqueio
+// (botão direito; bloquear antes do impacto = finta), parry (bloquear no instante do golpe), CHUTE que
+// arremessa (bate na parede, derruba outro inimigo, joga para fora da jangada) e esquiva com
+// invencibilidade. Todo golpe limpo ATORDOA e interrompe o aviso do inimigo — menos os golpes com
+// ARMADURA (pesados, giros, saltos): esses só param com pesado, chute, riposta ou esquiva/parry.
+// Quem apanha 4 vezes seguidas REVIDA (golpe com armadura): ataque 3–4 vezes e defenda.
+// Espada com espada: acertar no instante em que a lâmina dele desce faz as lâminas se chocarem.
+// Inimigos: avisam antes de bater (luva brilhando + "!"/"!!"), golpeiam e ficam vulneráveis; até 2
+// atacam ao mesmo tempo e os demais rodeiam perto esperando a vez.
+// Parry: o "!" do inimigo fica BRANCO (com um brilho sonoro) no momento certo de defender. Parry ou
+// esquiva perfeita abrem uma RIPOSTA. Golpe logo depois de esquivar = INVESTIDA.
+// ESTILO (D → S) sobe variando os golpes e cai quando você apanha; FÚRIA enche lutando e, cheia,
+// [R] (ou o botão FÚRIA) solta 8 s de golpes mais rápidos e fortes que atravessam guarda e armadura.
 import * as THREE from '../three.js';
-import { clamp } from '../core/util.js';
+import { clamp, lerpAngle } from '../core/util.js';
 import { sfx, setListener } from '../core/sfx.js';
 import { SwingTrail } from '../core/trail.js';
+import { keyOf } from '../core/keybinds.js';
+import { CFG } from '../config.js';
 
 export const MELEE = {
-  stamina: { max: 100, regen: 30, delay: 0.7 },
-  light: { cost: 11, combo: [1, 1.15, 1.6], window: 0.8, knock: [1.3, 1.5, 3.2], recover: 0.14, finisherRecover: 0.32 }, // recover: respiro depois do golpe (sem spam)
+  stamina: { max: 100, regen: 34, delay: 0.55 },
+  // combo leve de 4 golpes (o 4º é o final que derruba); stun = atordoamento de cada golpe limpo
+  light: { cost: 4, combo: [1, 1.1, 1.2, 1.7], window: 0.9, knock: [1.6, 1.8, 2.2, 6], recover: 0.12, finisherRecover: 0.26, stun: [0.32, 0.32, 0.38] },
   heavy: { cost: 22, minHold: 0.24, maxCharge: 0.7, mult: [1.7, 2.6], knock: 4.2 },
   block: { mult: 0.2, heavyMult: 0.5, cost: 14, parry: 0.22, heavyParry: 0.16, arc: 0.3, spamLock: 0.32, cueLead: 0.1 }, // spamLock: soltar cedo trava o parry (s); cueLead: aviso antes da janela (tempo de reação)
   riposte: { window: 1.3, mult: 3.2, dodgeMult: 2.3, range: 3.2 }, // contra-ataque depois do parry / esquiva perfeita
@@ -28,19 +35,33 @@ export const MELEE = {
   posture: { base: 55, hpK: 0.22, bossK: 1.5, regen: 13, delay: 1.7, hit: 0.45, blocked: 1.5, clash: 16, parry: 40, heavyParry: 58, kick: 24, riposte: 40, bind: 45, brokenT: 2.8 },
   exec: { range: 3.6, bossFrac: 0.15 },
   // TRAVAMENTO de lâminas: às vezes o choque vira um cabo de força — aperte atacar para empurrar
-  bind: { chance: 0.38, dur: 2.6, tap: 0.17, push: [0.3, 0.5], disarm: 0.4 },
+  bind: { chance: 0.2, dur: 2.6, tap: 0.17, push: [0.3, 0.5], disarm: 0.4 },
   disarm: 7,                                  // segundos desarmado (bate fraco, sem golpes pesados)
   // golpes direcionais: correndo para a frente = ESTOCADA; de lado = CORTE LARGO; para trás = CORTE RECUANDO
   dirAtk: { thrust: { mult: 1.25, range: 1.35, guard: 0.4 }, wide: { mult: 0.85 }, back: { mult: 1.05, hop: 5 } },
   dodge: { cost: 20, speed: 10, dur: 0.34, iframes: 0.28, cd: 0.5 }, // arranque que desacelera (~1,9 m)
-  kick: { cost: 14, dur: 0.42, range: 1.8, dmg: 5, knock: 4, breakStun: 1.3 }, // chute quebra-guarda
-  clash: { window: 0.14, recover: 0.42, guard: [1.4, 2.4] }, // depois do choque o inimigo fica em guarda (s)
-  guardBreak: 4,                              // pesado na guarda: atordoado esse tempo (s)     // espadas se chocando: janela antes do golpe dele e recuo
-  enemy: { recover: 0.32, heavyRecover: 0.6, lunge: 3.6, evade: 0.16 }, // ritmo dos inimigos
+  kick: { cost: 10, dur: 0.4, range: 1.9, dmg: 8, knock: 12, up: 4.2, breakStun: 1.3, stun: 0.9 }, // chute: quebra a guarda e ARREMESSA
+  clash: { window: 0.14, recover: 0.42, guard: [0.5, 0.9] }, // depois do choque o inimigo fica em guarda (s)
+  guardBreak: 2.4,                            // pesado na guarda: atordoado esse tempo (s)
+  guard: { crack: 3, mult: 0.25 },            // 3 golpes leves seguidos na guarda quebram ela; cada um passa 25% do dano
+  enemy: { recover: 0.3, heavyRecover: 0.55, lunge: 4.2, evade: 0.16 }, // ritmo dos inimigos
   crit: 2.2,
   swim: { drain: 5, idle: 2.5, dps: 4 },        // nadando: estamina/s (nadando / boiando parado) e vida/s sem fôlego
-  tokens: 1,                                  // quantos inimigos podem atacar ao mesmo tempo
-  tokenGap: [0.35, 0.8],                      // respiro (s) depois de um ataque antes do próximo inimigo começar
+  tokens: 2,                                  // quantos inimigos podem atacar ao mesmo tempo
+  tokenGap: [0.15, 0.45],                     // respiro (s) depois de um ataque antes do próximo inimigo começar
+  // REVIDE: quem apanha `hits` golpes em `window` s não fica mais atordoado — revida com armadura
+  breakout: { hits: 4, bossHits: 3, window: 1.8, armorT: 0.8 },
+  // ARREMESSO (chute, golpe aéreo, fúria): voando a mais de `min` m/s ele bate em paredes e em outros
+  fly: { min: 6, decay: 3.2, wallDmg: 10, wallStun: 1.4, strikeDmg: 7, strikeStun: 0.8 },
+  // GOLPE AÉREO: atacar no ar cai rápido e esmaga com onda de choque ao tocar o chão
+  plunge: { fall: -17, radius: 3.4, mult: 1.35, knock: 8, up: 3.2, stun: 0.9, cost: 6 },
+  // FÚRIA: enche lutando; cheia, [R] solta `dur` s de golpes mais rápidos/fortes que atravessam guarda e armadura
+  fury: { dur: 8, speed: 1.3, dmg: 1.4, leech: 1.5, decay: 5, idle: 5, blastR: 4.5,
+    gain: { hit: 4, finisher: 8, heavy: 8, kick: 5, parry: 22, dodge: 16, kill: 12, fly: 10, plunge: 8, riposte: 12 } },
+  // ESTILO: pontos por golpe (variar rende mais, repetir rende menos), cai com o tempo e ao apanhar
+  style: { ranks: [['D', 'Desajeitado', 0], ['C', 'Certeiro', 45], ['B', 'Brutal', 110], ['A', 'Arrasador', 200], ['S', 'SELVAGEM', 320]],
+    max: 420, decay: [4, 8, 12, 18, 26], idle: 1.5, hurt: 0.45, dmg: [0, 0.04, 0.08, 0.12, 0.18], fury: [1, 1.15, 1.3, 1.5, 1.8],
+    pts: { light: 8, thrust: 10, finisher: 16, heavy: 18, kick: 12, plunge: 20, riposte: 26, exec: 34, parry: 22, dodge: 20, wall: 18, strike: 22, sea: 26, kill: 14, clash: 8, dash: 12, fury: 30 } },
 };
 
 // Repertório por tipo: wind = aviso (s), hits = golpes seguidos, heavy = pancada pesada.
@@ -54,8 +75,8 @@ export const MELEE = {
 //   shock: a pancada em área solta onda de choque no chão
 const MOVES = {
   melee: [{ wind: 0.36, mult: 1, w: 3 }, { wind: 0.3, mult: 0.85, hits: 2, w: 2 }, { wind: 0.62, mult: 1.9, heavy: true, w: 1 }, { wind: 0.42, mult: 0.5, kick: true, w: 1 },
-    { wind: 0.62, feint: 0.28, mult: 1.1, w: 1.2 }, { wind: 0.5, dash: 3.5, mult: 1, w: 1 }],
-  rapido: [{ wind: 0.24, mult: 0.8, hits: 3, w: 3 }, { wind: 0.36, mult: 1.3, w: 1 }, { wind: 0.42, dash: 4.5, mult: 1, hits: 2, seq: [0.14], w: 2 }],
+    { wind: 0.62, feint: 0.28, mult: 1.1, w: 1.2 }, { wind: 0.5, dash: 3.5, mult: 1, w: 1 }, { wind: 0.78, leap: 6, mult: 1.3, aoe: 2.4, shock: true, w: 1 }],
+  rapido: [{ wind: 0.24, mult: 0.8, hits: 3, w: 3 }, { wind: 0.36, mult: 1.3, w: 1 }, { wind: 0.42, dash: 4.5, mult: 1, hits: 2, seq: [0.14], w: 2 }, { wind: 0.68, leap: 6.5, mult: 1.1, aoe: 2.2, shock: true, w: 1.2 }],
   pesado: [{ wind: 0.75, mult: 1.6, heavy: true, aoe: 3.0, shock: true, w: 2 }, { wind: 0.42, mult: 0.9, w: 1 }, { wind: 0.5, mult: 0.6, kick: true, w: 1 },
     { wind: 0.62, mult: 1.2, sweep: true, w: 1.5 }, { wind: 0.85, mult: 1.7, unblock: true, w: 1 }],
   escafandrista: [ // MINI CHEFE: âncora pesada, investida de escafandro e golpes que não dá para defender
@@ -66,8 +87,8 @@ const MOVES = {
     { wind: 0.55, dash: 4, mult: 1.25, w: 1.5 }, { wind: 0.55, mult: 0.9, sweep: true, w: 1 }],
   esquivo: [{ wind: 0.26, mult: 0.9, hits: 2, w: 3 }, { wind: 0.4, mult: 0.5, kick: true, w: 1 }, { wind: 0.3, mult: 0.8, hits: 3, seq: [0.34, 0.12], w: 1.5 }],
   duelista: [{ wind: 0.3, mult: 1, hits: 2, w: 3 }, { wind: 0.26, mult: 0.9, hits: 3, w: 2 }, { wind: 0.55, mult: 1.6, heavy: true, w: 1 },
-    { wind: 0.58, feint: 0.32, mult: 1.2, w: 1.5 }, { wind: 0.28, mult: 0.9, hits: 3, seq: [0.14, 0.36], last: true, w: 1.5 }, { wind: 0.45, dash: 4, mult: 1, hits: 2, seq: [0.18], w: 1 }],
-  mutante: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.4, mult: 1.4, w: 1 }, { wind: 0.4, dash: 5, mult: 1.2, w: 2 }, { wind: 0.5, mult: 1, sweep: true, w: 1 }],
+    { wind: 0.58, feint: 0.32, mult: 1.2, w: 1.5 }, { wind: 0.28, mult: 0.9, hits: 3, seq: [0.14, 0.36], last: true, w: 1.5 }, { wind: 0.45, dash: 4, mult: 1, hits: 2, seq: [0.18], w: 1 }, { wind: 0.78, leap: 6, mult: 1.3, aoe: 2.4, shock: true, w: 1 }],
+  mutante: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.4, mult: 1.4, w: 1 }, { wind: 0.4, dash: 5, mult: 1.2, w: 2 }, { wind: 0.5, mult: 1, sweep: true, w: 1 }, { wind: 0.72, leap: 7, mult: 1.4, aoe: 2.6, shock: true, w: 1.5 }],
   ciborgue: [{ wind: 0.8, mult: 1.7, heavy: true, aoe: 3.2, shock: true, w: 2 }, { wind: 0.45, mult: 1, hits: 2, w: 2 }, { wind: 0.9, mult: 2, unblock: true, w: 1 }, { wind: 0.6, mult: 1.2, sweep: true, w: 1 }],
   // chefes da Leviatã: golpes próprios (as habilidades especiais ficam em bossskills.js)
   soldador: [{ wind: 0.5, mult: 1.2, hits: 2, w: 3 }, { wind: 0.8, mult: 1.9, heavy: true, aoe: 3.2, shock: true, w: 2 }, { wind: 0.45, mult: 0.7, kick: true, w: 1 },
@@ -78,7 +99,7 @@ const MOVES = {
   faisca: [{ wind: 0.22, mult: 0.8, hits: 3, w: 3 }, { wind: 0.3, mult: 1.2, hits: 2, w: 2 }, { wind: 0.55, mult: 1.7, heavy: true, w: 1 },
     { wind: 0.36, dash: 6, mult: 1, hits: 3, seq: [0.12, 0.3], last: true, w: 2 }, { wind: 0.5, feint: 0.3, mult: 1.3, w: 1.2 }],
   pirata: [{ wind: 0.32, mult: 1, hits: 2, w: 3 }, { wind: 0.28, mult: 0.9, hits: 3, w: 1 }, { wind: 0.6, mult: 1.8, heavy: true, w: 1 }, { wind: 0.4, mult: 0.5, kick: true, w: 1.5 },
-    { wind: 0.6, feint: 0.3, mult: 1.1, w: 1.2 }, { wind: 0.48, dash: 4, mult: 1.1, w: 1 }],
+    { wind: 0.6, feint: 0.3, mult: 1.1, w: 1.2 }, { wind: 0.48, dash: 4, mult: 1.1, w: 1 }, { wind: 0.78, leap: 6, mult: 1.3, aoe: 2.4, shock: true, w: 1 }],
   fantasma: [{ wind: 0.36, mult: 1, w: 3 }, { wind: 0.3, mult: 0.85, hits: 2, w: 2 }, { wind: 0.6, feint: 0.35, mult: 1.1, w: 1.5 }],
 };
 const LIGHT_POSES = ['slashR', 'slashL', 'thrust', 'uppercut'];
@@ -158,6 +179,14 @@ export class Melee {
     this.hudEl = document.getElementById('meleeHud');
     this.trail = new SwingTrail(G.scene, { refSpeed: 7, life: 0.16, strength: 0.55, baseFrac: 0.45 }); // rastro da arma na 3ª pessoa
     this.trailColor = 0xffffff;
+    this.fury = 0; this.furyT = 0; this.combatT = 99; // fúria (0..100) e quanto tempo ainda dura
+    this.style = { pts: 0, rank: 0, idle: 0, last: [] };
+    this.plunge = null;           // golpe aéreo em andamento
+    this.lock = null;             // trava suave da câmera no alvo { e, t }
+    this.styleEl = document.createElement('div'); this.styleEl.id = 'styleHud';
+    this.styleEl.innerHTML = '<b></b><span></span><i class="sb"><s></s></i><em class="fu"><s></s><u></u></em>';
+    this.furyFx = document.createElement('div'); this.furyFx.id = 'furyFx';
+    { const hud = document.getElementById('hud'); if (hud) { hud.appendChild(this.furyFx); hud.appendChild(this.styleEl); } }
     setListener(G.camera);
   }
 
@@ -183,7 +212,7 @@ export class Melee {
   update(dt) {
     const G = this.G, inp = G.input, pl = G.player, w = this.weapon;
     if (this.stamDelay > 0) this.stamDelay -= dt;
-    else this.stamina = Math.min(MELEE.stamina.max, this.stamina + MELEE.stamina.regen * dt * (this.blocking ? 0.35 : 1));
+    else this.stamina = Math.min(MELEE.stamina.max, this.stamina + MELEE.stamina.regen * dt * (this.blocking ? 0.35 : 1) * (this.furyT > 0 ? 3 : 1));
     this.swimTick(dt);
     this.comboT -= dt; if (this.comboT <= 0) this.combo = 0;
     this.hab.block = this.blocking ? Math.min(4, this.hab.block + dt) : Math.max(0, this.hab.block - dt * 0.5);
@@ -198,6 +227,7 @@ export class Melee {
     this.updateNums(dt);
     this.updateTrail(dt);
     this.updateHud();
+    this.updateStyle(dt);
 
     const free = !G.build.active && !(G.naval && G.naval.manning) && !(G.tools && G.tools.menuOpen) && !G.interact.lootOpen && !pl.dead && !pl.downed && !pl.mantle && !pl.swimming && !(G.gfxMenu && G.gfxMenu.open) && !(G.keysMenu && G.keysMenu.open) && !G.bench;
     // esquiva (com qualquer arma) — cancela o golpe que ainda não acertou (finta) e a recuperação
@@ -219,6 +249,11 @@ export class Melee {
       if (G.vfx && pl.body.grounded) G.vfx.dust(pl.body.pos, 10); // poeira da esquiva
     }
     pl.dash = this.dodge;
+    this.airT = pl.body.grounded || pl.swimming || pl.onLadder || pl.mantle ? 0 : (this.airT || 0) + dt; // no ar há quanto tempo (golpe aéreo)
+    if (this.plunge) this.updatePlunge(dt); // golpe aéreo: caindo até tocar o chão
+    this.updateLock(dt);
+    // FÚRIA cheia: [R] (ou o botão FÚRIA no celular) solta
+    if (free && w && inp.act('reload') && this.fury >= 100 && this.furyT <= 0 && !this.bind) this.activateFury();
     // carga máxima do pesado: brilho de faíscas na arma + som curto (solta agora!)
     if (this.charging && !this.chargeFull && this.holdT >= MELEE.heavy.maxCharge) {
       this.chargeFull = true;
@@ -234,7 +269,7 @@ export class Melee {
     // pancada do jogador no momento certo da animação
     if (this.pending) {
       this.pending.t -= dt;
-      if (this.pending.t <= 0) { const p = this.pending; this.pending = null; if (p.kick) this.kickStrike(); else this.strike(p); }
+      if (this.pending.t <= 0) { const p = this.pending; this.pending = null; if (p.kick) this.kickStrike(p.magnet); else this.strike(p); }
     }
     if (this.swingPose) { this.swingPose.t += dt; if (this.swingPose.t >= this.swingPose.dur) this.swingPose = null; }
     this.updateSparks(dt);
@@ -242,6 +277,9 @@ export class Melee {
     if (this.bind) { this.updateBind(dt, w, free); if (this.bind) { pl.speedMul = 0; this.blocking = false; return; } }
     if (!w || !free || this.stunT > 0) { this.blocking = false; this.cancelCharge(); pl.speedMul = this.stunT > 0 ? 0.3 : G.combat.weaponId === 'minigun' ? 0.72 : 1; return; } // minigun é pesada
     const ready = !this.pending && !this.dodge && G.combat.cooldown <= 0;
+    // GOLPE AÉREO: atacar no ar (pulo, queda) — cai rápido e esmaga quem estiver embaixo
+    if (this.airT > 0.1 && !this.plunge && !inp.mouse.right && inp.mouse.leftPressed && !this.pending && !this.dodge && G.combat.cooldown <= 0.15) this.startPlunge(w);
+    if (this.plunge) { this.blocking = false; pl.speedMul = 1; return; }
     // bloqueio (segurar mirar/bloquear). Bloquear antes do impacto cancela o próprio golpe (finta).
     const wantBlock = inp.mouse.right && !this.dodge && this.stamina > 0;
     if (wantBlock && this.pending && !this.pending.kick && this.pending.t > 0.03) {
@@ -279,6 +317,173 @@ export class Melee {
     pl.speedMul = this.blocking ? 0.45 : this.charging ? 0.55 : 1;
   }
 
+  // ---------- golpe aéreo ----------
+  startPlunge(w) {
+    const G = this.G, pl = G.player, b = pl.body;
+    this.plunge = { t: 0, w, y0: b.pos.y };
+    this.spend(MELEE.plunge.cost); this.cancelCharge(); this.buffer = 0; this.pending = null;
+    b.vel.y = Math.min(b.vel.y, -4);
+    // puxa a queda na direção do inimigo mais perto à frente
+    const near = this.targets(7, 0.3).filter((t) => !t.e.creature).sort((a, c) => a.d - c.d)[0];
+    if (near) {
+      const v = clamp((near.d - 1) * 2.6, 0, 9);
+      b.vel.x = near.dx / near.d * v; b.vel.z = near.dz / near.d * v; pl.yaw = Math.atan2(near.dx, near.dz); this.setLock(near.e);
+    }
+    G.combat.cooldown = 9; G.combat.swing = G.combat.swingDuration = 0.5;
+    this.swingPose = { pose: 'slam', t: 0, dur: 99 }; // braços lá em cima até tocar o chão
+    if (pl.firstPerson && G.viewmodel) G.viewmodel.onSwing(w, 'overhead', 0.5);
+    this.setTrailColor(this.furyT > 0 ? 0xff5a2a : 0xffc070);
+    sfx.swing(b.pos, true);
+  }
+  updatePlunge(dt) {
+    const G = this.G, pl = G.player, b = pl.body, P = this.plunge;
+    P.t += dt;
+    if (pl.swimming || pl.dead || pl.downed || pl.onLadder || P.t > 2.5) { this.plunge = null; this.swingPose = null; G.combat.cooldown = 0.2; return; }
+    if (b.grounded) { this.plungeImpact(); return; }
+    b.vel.y = Math.min(b.vel.y - 30 * dt, -6, b.vel.y); if (b.vel.y < MELEE.plunge.fall) b.vel.y = MELEE.plunge.fall;
+    this.swingPose.t = 0;
+    const vm = G.viewmodel; if (vm && pl.firstPerson && vm.swingDur > 0) vm.swingT = Math.min(vm.swingT, vm.swingDur * 0.3); // arma erguida
+  }
+  plungeImpact() {
+    const G = this.G, pl = G.player, pp = pl.body.pos, P = this.plunge, w = P.w, fury = this.furyT > 0;
+    this.plunge = null;
+    const drop = Math.max(0, P.y0 - pp.y), pw = 1 + Math.min(0.6, drop * 0.15), Rr = MELEE.plunge.radius * (0.9 + 0.1 * pw);
+    let hits = 0, kills = 0;
+    for (const e of G.enemies.list) {
+      if (e.state === 'dead' || e.creature) continue;
+      const dx = e.body.pos.x - pp.x, dz = e.body.pos.z - pp.z, d = Math.hypot(dx, dz) || 0.01;
+      if (d - (e.def.hitR || 0) > Rr || Math.abs(e.body.pos.y - pp.y) > 2.2) continue;
+      if (G.colliders.segmentBlocked(pp.x, pp.y + 0.8, pp.z, e.body.pos.x, e.body.pos.y + 0.8, e.body.pos.z)) continue;
+      hits++;
+      const fall = 1 - 0.45 * clamp(d / Rr, 0, 1);
+      const dmg = Math.round(G.combat.dmgOf(w) * MELEE.plunge.mult * pw * fall * G.survival.dmgMul * (1 + MELEE.style.dmg[this.style.rank]) * (fury ? MELEE.fury.dmg : 1));
+      G.enemies.damage(e, dmg);
+      if (e.state === 'dead') { kills++; this.fling(e, dx / d, dz / d, 7); }
+      else {
+        this.addPosture(e, dmg * MELEE.posture.hit * 1.4);
+        if (!e.def.boss && G.enemies.knockDown(e, 1.1)) { this.staggerEnemy(e, 1.1); e.hitsTaken = []; }
+        else this.hitstunEnemy(e, e.def.boss ? 0.35 : MELEE.plunge.stun);
+        this.launch(e, dx / d, dz / d, MELEE.plunge.knock * fall, MELEE.plunge.up);
+      }
+      this.num(e.body.pos, dmg, '#ffb347', 'ESMAGOU');
+    }
+    if (G.vfx) {
+      G.vfx.shock({ x: pp.x, y: pp.y, z: pp.z }, fury ? 0xff6a3a : 0xe8d2a0, Rr * 1.7);
+      G.vfx.dust(pp, 22, 0xcbbf9e, 4); G.vfx.ring({ x: pp.x, y: pp.y + 0.05, z: pp.z }, { color: 0xffd27a, from: 0.4, to: Rr * 1.2, life: 0.35, opacity: 0.7 });
+    }
+    sfx.kick(pp); sfx.hit(pp, true); if (hits) sfx.guardBreak(pp);
+    G.hitStop = hits ? 0.1 : 0.04;
+    if (G.events) G.events.shake = Math.max(G.events.shake, hits ? 0.6 : 0.35);
+    if (pl.punchFov) pl.punchFov(hits ? -6 : -3);
+    const vm = G.viewmodel; if (vm && pl.firstPerson) { vm.swingT = vm.swingDur * 0.4; vm.onMeleeHit(hits ? 2.2 : 1.2); }
+    this.swingPose = { pose: 'slam', t: 0.15, dur: 0.5 };
+    G.combat.cooldown = 0.3;
+    if (hits) { this.gainFury(MELEE.fury.gain.plunge * Math.min(3, hits)); this.addStyle('plunge'); this.chain += hits; this.chainT = MELEE.chain.window; this.combatT = 0; }
+    if (kills) this.onKills(kills);
+    if (w.tool === 'martelo' && G.naval) G.naval.hammer();
+  }
+
+  // ---------- trava suave da câmera no alvo ----------
+  // Depois de golpear/chutar alguém, a câmera acompanha esse inimigo por um instante (no celular
+  // bem mais forte: girar a câmera com o dedo no meio da luta é difícil). Mexer a câmera solta.
+  setLock(e) { if (e && !e.creature) this.lock = { e, t: 1.6 }; }
+  updateLock(dt) {
+    const G = this.G, L = this.lock, pl = G.player, inp = G.input;
+    if (!L) return;
+    L.t -= dt;
+    const e = L.e, pp = pl.body.pos;
+    if (L.t <= 0 || !e || e.state === 'dead' || !this.weapon || pl.dead || G.naval && G.naval.manning) { this.lock = null; return; }
+    const dx = e.body.pos.x - pp.x, dz = e.body.pos.z - pp.z, d = Math.hypot(dx, dz);
+    if (d > 7 || d < 0.4) { if (d > 7) this.lock = null; return; }
+    const touch = document.body.classList.contains('touch');
+    const manual = Math.abs(inp.mouse.dx) + Math.abs(inp.mouse.dy) > 2;
+    if (manual) { L.t = Math.min(L.t, 0.25); return; }
+    const want = Math.atan2(-dx, -dz), rate = touch ? 7 : (G.combat.swing > 0 || this.pending ? 4 : 1.5);
+    pl.camYaw = lerpAngle(pl.camYaw, want, Math.min(1, rate * dt));
+  }
+
+  // ---------- fúria ----------
+  gainFury(n) {
+    if (this.furyT > 0 || !(n > 0)) return;
+    const was = this.fury;
+    this.fury = Math.min(100, this.fury + n * MELEE.style.fury[this.style.rank]);
+    this.combatT = 0;
+    if (was < 100 && this.fury >= 100) {
+      const touch = document.body.classList.contains('touch');
+      this.say(this.G.player.body.pos, touch ? 'FÚRIA PRONTA — toque FÚRIA' : `FÚRIA PRONTA — [${keyOf('reload')}]`, '#ff7a3a', true);
+      sfx.glint(this.G.player.body.pos);
+    }
+  }
+  activateFury() {
+    const G = this.G, pl = G.player, pp = pl.body.pos, F = MELEE.fury;
+    this.fury = 0; this.furyT = F.dur; this.combatT = 0;
+    this.stamina = MELEE.stamina.max;
+    document.body.classList.add('fury');
+    this.say(pp, 'FÚRIA!', '#ff5b2b', true);
+    sfx.riposte(pp); sfx.guardBreak(pp);
+    G.slowMo = 0.35; G.slowMoScale = 0.3; G.hitStop = 0.08;
+    if (pl.punchFov) pl.punchFov(-8);
+    if (G.events) G.events.shake = Math.max(G.events.shake, 0.5);
+    if (G.vfx) { // em 1ª pessoa as faíscas saem à frente (no corpo elas nasciam dentro da câmera)
+      G.vfx.ring({ x: pp.x, y: pp.y + 0.05, z: pp.z }, { color: 0xff5a2a, from: 0.5, to: F.blastR * 1.6, life: 0.45, opacity: 0.8 });
+      const [fx, fz] = pl.forward(), o = pl.firstPerson ? 2 : 0;
+      G.vfx.sparks({ x: pp.x + fx * o, y: pp.y + (pl.firstPerson ? 0.4 : 1), z: pp.z + fz * o }, 24, 0xff8a3a, 8, 0.5);
+    }
+    // o grito da fúria empurra quem estiver em volta
+    for (const e of G.enemies.list) {
+      if (e.state === 'dead' || e.creature) continue;
+      const dx = e.body.pos.x - pp.x, dz = e.body.pos.z - pp.z, d = Math.hypot(dx, dz) || 0.01;
+      if (d > F.blastR || Math.abs(e.body.pos.y - pp.y) > 2.2) continue;
+      G.enemies.damage(e, 10);
+      if (e.state === 'dead') { this.fling(e, dx / d, dz / d, 7); continue; }
+      this.hitstunEnemy(e, e.def.boss ? 0.4 : 1);
+      this.launch(e, dx / d, dz / d, 9 * (1 - 0.4 * d / F.blastR), 3.2);
+    }
+    this.addStyle('fury');
+  }
+
+  // ---------- estilo ----------
+  // Pontos por golpe: variar (um golpe diferente dos 2 últimos) rende 1,6×, repetir rende 0,7×.
+  addStyle(kind) {
+    const S = MELEE.style, st = this.style, base = S.pts[kind] || 8;
+    const fresh = !st.last.includes(kind);
+    st.pts = Math.min(S.max, st.pts + base * (fresh ? 1.6 : 0.7));
+    st.last.push(kind); if (st.last.length > 2) st.last.shift();
+    st.idle = 0;
+  }
+  // levou dano: o estilo despenca (e a fúria para de esperar)
+  onPlayerHurt(n) {
+    if (n < 3) return;
+    const st = this.style;
+    st.pts *= MELEE.style.hurt; st.idle = 0; this.combatT = 0;
+  }
+  updateStyle(dt) {
+    const S = MELEE.style, st = this.style, F = MELEE.fury;
+    this.combatT += dt;
+    if ((st.idle += dt) > S.idle) st.pts = Math.max(0, st.pts - S.decay[st.rank] * dt);
+    let r = 0; for (let i = 0; i < S.ranks.length; i++) if (st.pts >= S.ranks[i][2]) r = i;
+    const up = r > st.rank; st.rank = r;
+    if (this.furyT > 0) {
+      this.furyT -= dt;
+      if (this.furyT <= 0) { this.furyT = 0; document.body.classList.remove('fury'); this.say(this.G.player.body.pos, 'a fúria passou', '#e8b090'); }
+    } else if (this.combatT > F.idle && this.fury > 0 && this.fury < 100) this.fury = Math.max(0, this.fury - F.decay * dt);
+    // HUD: letra do estilo + barra até o próximo + barra da fúria
+    const el = this.styleEl; if (!el) return;
+    const show = !!this.weapon && this.G.started && (st.pts > 1 || this.fury > 0 || this.furyT > 0);
+    const [L, name, min] = S.ranks[r], next = S.ranks[r + 1], k = next ? (st.pts - min) / (next[2] - min) : Math.min(1, (st.pts - min) / (S.max - min));
+    const fk = this.furyT > 0 ? this.furyT / F.dur : this.fury / 100, ready = this.fury >= 100 && this.furyT <= 0;
+    const key = `${show ? 1 : 0}${L}${Math.round(k * 40)}${Math.round(fk * 60)}${ready ? 1 : 0}${this.furyT > 0 ? 1 : 0}`;
+    if (key === this.styleKey) return;
+    this.styleKey = key;
+    el.className = (show ? 'on ' : '') + 'r' + L + (ready ? ' ready' : '') + (this.furyT > 0 ? ' active' : '') + (up ? ' up' : '');
+    if (up) { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+    el.children[0].textContent = L; el.children[1].textContent = name;
+    el.children[2].firstChild.style.width = `${Math.round(clamp(k, 0, 1) * 100)}%`;
+    el.children[3].firstChild.style.width = `${Math.round(clamp(fk, 0, 1) * 100)}%`;
+    const touch = document.body.classList.contains('touch');
+    el.children[3].lastChild.textContent = this.furyT > 0 ? 'FÚRIA!' : ready ? (touch ? 'FÚRIA PRONTA' : `FÚRIA [${keyOf('reload')}]`) : 'fúria';
+  }
+
   cancelCharge() { this.holdT = 0; this.charging = false; this.holdArmed = false; }
 
   attack(heavy, charge) {
@@ -295,21 +500,22 @@ export class Melee {
     if (rip || dash) return this.special(w, rip, dash);
     this.spend(cfg.cost);
     if (!heavy) { this.hab.atk.push(performance.now()); if (this.hab.atk.length > 6) this.hab.atk.shift(); }
-    const step = heavy ? 0 : this.combo;
+    const step = heavy ? 0 : this.combo, fury = this.furyT > 0, spd = fury ? MELEE.fury.speed : 1;
     const mult = heavy ? MELEE.heavy.mult[0] + (MELEE.heavy.mult[1] - MELEE.heavy.mult[0]) * charge : MELEE.light.combo[step];
-    const finisher = !heavy && step === 2;
-    this.combo = heavy ? 0 : (step + 1) % 3; this.comboT = MELEE.light.window;
-    // golpes rápidos; o combo alterna corte direita/revés e fecha com um final variado
+    const finisher = !heavy && step === 3;
+    this.combo = heavy ? 0 : (step + 1) % 4; this.comboT = MELEE.light.window;
+    // combo de 4: corte, revés, estocada rápida e um final que derruba (giro ou de baixo para cima)
     // golpe com um leve atraso (peso da arma): o leve leva ~0,3 s e o impacto vem perto da metade
-    const dur = heavy ? clamp(w.rate * 1.15, 0.5, 0.68) : clamp(w.rate * (finisher ? 0.82 : 0.68), 0.27, 0.44);
+    const dur = (heavy ? clamp(w.rate * 1.15, 0.5, 0.68) : clamp(w.rate * (finisher ? 0.82 : step === 2 ? 0.58 : 0.66), 0.25, 0.44)) / spd;
     const pick = (l) => l[(Math.random() * l.length) | 0];
-    let pose = heavy ? 'heavyStrike' : finisher ? pick(['thrust', 'uppercut', 'spin']) : step === 0 ? 'slashR' : 'slashL';
-    if (w.tool === 'martelo') pose = heavy ? 'slam' : 'hammer'; // martelo: marteladas de cima para baixo
-    let style = heavy ? (pose === 'slam' ? 'overhead' : 'heavy') : finisher ? (pose === 'thrust' ? 'stab' : 'overhead') : step === 0 ? 'slashA' : 'slashB';
+    let pose = heavy ? 'heavyStrike' : finisher ? pick(['spin', 'uppercut']) : step === 0 ? 'slashR' : step === 1 ? 'slashL' : 'thrust';
+    if (w.tool === 'martelo') pose = heavy ? 'slam' : finisher ? 'slam' : 'hammer'; // martelo: marteladas de cima para baixo
+    let style = heavy ? (pose === 'slam' ? 'overhead' : 'heavy') : finisher ? (pose === 'spin' ? 'slashB' : 'overhead') : step === 0 ? 'slashA' : step === 1 ? 'slashB' : 'stab';
+    if (w.tool === 'martelo' && !heavy) style = finisher ? 'overhead' : step % 2 ? 'slashB' : 'overhead';
     // golpe direcional (só o leve, não no final do combo): a direção do movimento muda o golpe
     const inp = G.input, fwd = (inp.held('forward') ? 1 : 0) - (inp.held('back') ? 1 : 0), side = (inp.held('right') ? 1 : 0) - (inp.held('left') ? 1 : 0);
-    const spd = Math.hypot(pl.body.vel.x, pl.body.vel.z);
-    const mode = heavy || finisher || w.tool ? null : fwd > 0 && !side && spd > 3.4 ? 'thrust' : side && fwd <= 0 ? 'wide' : fwd < 0 && !side ? 'back' : null;
+    const spdNow = Math.hypot(pl.body.vel.x, pl.body.vel.z);
+    const mode = heavy || finisher || w.tool ? null : fwd > 0 && !side && spdNow > 3.4 ? 'thrust' : side && fwd <= 0 ? 'wide' : fwd < 0 && !side ? 'back' : null;
     let dmode = 1;
     if (mode === 'thrust') { pose = 'thrust'; style = 'stab'; dmode = MELEE.dirAtk.thrust.mult; }
     else if (mode === 'wide') { pose = side > 0 ? 'slashL' : 'slashR'; style = side > 0 ? 'slashB' : 'slashA'; dmode = MELEE.dirAtk.wide.mult; }
@@ -317,27 +523,26 @@ export class Melee {
     let impact = dur * (pose === 'spin' ? 0.55 : pose === 'heavyStrike' ? 0.42 : 0.4);
     if (pl.firstPerson && G.viewmodel) impact = G.viewmodel.onSwing(w, style, dur) * G.viewmodel.strikeFraction(w);
     G.combat.swing = G.combat.swingDuration = dur;
-    // pode emendar o próximo golpe logo depois do impacto (o resto da animação é cancelável)
-    // o próximo golpe só sai depois da animação inteira + um respiro (o final do combo segura mais)
-    // mais responsivo: o resto da animação do golpe leve é cancelável (o próximo sai mais cedo)
-    G.combat.cooldown = heavy ? Math.max(impact + 0.06, dur * 0.82) : Math.max(impact + 0.07, dur * 0.72) + (finisher ? MELEE.light.finisherRecover : MELEE.light.recover * 0.45);
+    // o resto da animação do golpe leve é cancelável: o próximo do combo sai logo depois do impacto
+    G.combat.cooldown = (heavy ? Math.max(impact + 0.06, dur * 0.82) : Math.max(impact + 0.07, dur * 0.7) + (finisher ? MELEE.light.finisherRecover : MELEE.light.recover * 0.45)) / (fury ? 1.15 : 1);
     const [fx, fz] = pl.forward(); pl.yaw = Math.atan2(fx, fz);
     this.swingPose = { heavy, pose, t: 0, dur };
     // ímã de alvo: o inimigo mais perto num cone à frente (~60°) puxa o golpe — vira para ele e dá
     // um passo até o alcance da arma (o golpe acerta mesmo com a mira um pouco fora)
     const near = this.targets(w.range + 1.8, 0.5).filter((t) => !t.e.creature).sort((a, b) => a.d - b.d)[0];
-    let lx = fx, lz = fz, step2 = heavy ? 3.5 : 2.2;
+    let lx = fx, lz = fz, step2 = heavy ? 3.5 : finisher ? 3 : 2.2;
     if (near) {
       lx = near.dx / near.d; lz = near.dz / near.d; pl.yaw = Math.atan2(lx, lz);
       const gap = near.d - (near.e.def.hitR || 0) - w.range * 0.7;
       step2 = clamp(gap * 3.4, 1.2, heavy ? 6.5 : 5.5);
+      this.setLock(near.e);
     }
     if (mode === 'thrust') step2 = Math.max(step2, 6.5);           // estocada correndo: avança bem mais
     if (mode === 'back') step2 = -MELEE.dirAtk.back.hop;            // corte recuando: corta e pula para trás
     pl.body.vel.x += lx * step2; pl.body.vel.z += lz * step2; // passo à frente no golpe
-    this.pending = { w, heavy, mult: mult * dmode, finisher, charge, t: impact, knock: heavy ? MELEE.heavy.knock : MELEE.light.knock[step] * (mode === 'thrust' ? 1.6 : 1), magnet: near ? near.e : null, mode };
-    this.setTrailColor(heavy ? 0xffa64a : finisher ? 0xffe2b0 : mode === 'thrust' ? 0xbfe6ff : mode === 'wide' ? 0xfff1c8 : 0xdfe9ff);
-    sfx.swing(pl.body.pos, heavy);
+    this.pending = { w, heavy, mult: mult * dmode, finisher, charge, step, t: impact, knock: heavy ? MELEE.heavy.knock : MELEE.light.knock[step] * (mode === 'thrust' ? 1.6 : 1), magnet: near ? near.e : null, mode };
+    this.setTrailColor(fury ? 0xff5a2a : heavy ? 0xffa64a : finisher ? 0xffe2b0 : mode === 'thrust' ? 0xbfe6ff : mode === 'wide' ? 0xfff1c8 : 0xdfe9ff);
+    sfx.swing(pl.body.pos, heavy || finisher);
     G.combat._useDurability(w);
   }
 
@@ -610,9 +815,13 @@ export class Melee {
     this.spend(k.cost); this.cancelCharge(); this.buffer = 0;
     const [fx, fz] = pl.forward(); pl.yaw = Math.atan2(fx, fz);
     this.swingPose = { pose: 'kick', t: 0, dur: k.dur };
-    this.pending = { kick: true, t: k.dur * 0.42 };
+    // ímã: vira para o inimigo mais perto à frente e dá um passo até ele (o chute pega mesmo meio torto)
+    const near = this.targets(k.range + 1.4, 0.45).filter((t) => !t.e.creature).sort((a, b) => a.d - b.d)[0];
+    let lx = fx, lz = fz, st = 1.5;
+    if (near) { lx = near.dx / near.d; lz = near.dz / near.d; pl.yaw = Math.atan2(lx, lz); st = clamp((near.d - (near.e.def.hitR || 0) - k.range * 0.75) * 3.4, 1.5, 5.5); this.setLock(near.e); }
+    this.pending = { kick: true, t: k.dur * 0.42, magnet: near ? near.e : null };
     G.combat.cooldown = k.dur * 0.85;
-    pl.body.vel.x += fx * 1.5; pl.body.vel.z += fz * 1.5;
+    pl.body.vel.x += lx * st; pl.body.vel.z += lz * st;
     if (G.viewmodel && pl.firstPerson) G.viewmodel.onKick(k.dur);
   }
 
@@ -630,30 +839,43 @@ export class Melee {
     return out;
   }
 
-  kickStrike() {
-    const G = this.G, k = MELEE.kick;
+  kickStrike(magnet = null) {
+    const G = this.G, k = MELEE.kick, fury = this.furyT > 0;
     let hits = 0;
-    for (const { e, dx, dz, d, front, ms } of this.targets(k.range, 0.3)) {
+    const list = this.targets(k.range, 0.3);
+    if (magnet && magnet.state !== 'dead' && !list.some((t) => t.e === magnet)) { const x = this.targets(k.range + 0.8, -0.3).find((t) => t.e === magnet); if (x) list.push(x); }
+    for (const { e, dx, dz, d, front, ms } of list) {
       hits++;
-      let label = 'CHUTE', color = '#ffd166', dmg = k.dmg;
-      if (ms.state === 'guard' && front) { this.staggerEnemy(e, k.breakStun); label = 'GUARDA QUEBRADA'; color = '#ffb347'; sfx.guardBreak(e.body.pos); }
-      else if (ms.state === 'windup') { this.staggerEnemy(e, 0.6); label = 'INTERROMPIDO'; sfx.kick(e.body.pos); }
-      else { if (ms.state !== 'stagger') this.staggerEnemy(e, 0.35); sfx.kick(e.body.pos); }
+      let label = 'CHUTE', color = '#ffd166', dmg = k.dmg * (fury ? MELEE.fury.dmg : 1), stun = k.stun;
+      if (ms.state === 'guard' && front) { this.staggerEnemy(e, k.breakStun); label = 'GUARDA QUEBRADA'; color = '#ffb347'; sfx.guardBreak(e.body.pos); stun = 0; }
+      else if (ms.state === 'windup') { label = 'INTERROMPIDO'; sfx.kick(e.body.pos); }
+      else sfx.kick(e.body.pos);
       G.enemies.damage(e, dmg);
-      this.addPosture(e, MELEE.posture.kick);
-      this.knockEnemy(e, dx / d * k.knock, dz / d * k.knock);
-      this.num(e.body.pos, dmg, color, label);
+      if (e.state === 'dead') { this.fling(e, dx / d, dz / d, 9); this.onKills(1); }
+      else {
+        this.addPosture(e, MELEE.posture.kick);
+        if (stun) this.hitstunEnemy(e, e.def.boss ? 0.3 : stun);
+        e.hitsTaken = [];
+        // o chute ARREMESSA: voando ele bate em paredes, derruba quem estiver no caminho e pode cair no mar
+        this.launch(e, dx / d, dz / d, k.knock * (e.def.scale > 1.2 ? 0.55 : 1), k.up);
+      }
+      this.num(e.body.pos, Math.round(dmg), color, label);
+      this.gainFury(MELEE.fury.gain.kick); this.addStyle('kick');
     }
-    if (hits) { G.hitStop = 0.07; if (G.events) G.events.shake = Math.max(G.events.shake, 0.2); }
+    if (hits) { G.hitStop = 0.08; if (G.events) G.events.shake = Math.max(G.events.shake, 0.25); if (G.player.punchFov) G.player.punchFov(-2.5); this.combatT = 0; }
     else sfx.whiff(G.player.body.pos);
   }
 
   // Aplica o golpe do jogador nos inimigos no arco à frente.
-  strike({ w, heavy, mult, finisher, knock, magnet, charge = 0, riposte = false, dash = false, exec = false, mode = null }) {
-    const G = this.G, pl = G.player, p = pl.body.pos;
+  // Golpe limpo = dano + ATORDOAMENTO curto (interrompe o aviso dele). Exceções: guarda (racha a cada
+  // golpe e quebra no 3º), ARMADURA (golpes pesados/giro/salto dele: o seu leve entra mas não para),
+  // choque de lâminas (bateu bem quando a lâmina dele descia) e o REVIDE depois de 4 golpes seguidos.
+  strike({ w, heavy, mult, finisher, knock, magnet, charge = 0, riposte = false, dash = false, exec = false, mode = null, step = 0 }) {
+    const G = this.G, pl = G.player, p = pl.body.pos, fury = this.furyT > 0;
     const spin = this.swingPose && this.swingPose.pose === 'spin';
-    const range = w.range * (heavy ? 1.2 : finisher ? 1.1 : riposte ? 1.25 : mode === 'thrust' ? MELEE.dirAtk.thrust.range : 1);
-    const arc = spin ? -1.01 : heavy ? -0.1 : mode === 'wide' ? -0.35 : mode === 'thrust' ? 0.55 : 0.25;
+    const range = w.range * (heavy ? 1.2 : finisher ? 1.15 : riposte ? 1.25 : mode === 'thrust' ? MELEE.dirAtk.thrust.range : 1);
+    const arc = spin ? -1.01 : heavy ? -0.1 : finisher ? 0 : mode === 'wide' ? -0.35 : mode === 'thrust' ? 0.55 : 0.25;
+    const power = heavy || riposte || exec || fury; // atravessa guarda e armadura
     let hits = 0, clashed = false, clean = 0, kills = 0;
     const list = this.targets(range, arc);
     // o alvo do ímã conta mesmo se saiu um pouco do arco (ele se mexeu durante o golpe)
@@ -663,72 +885,97 @@ export class Melee {
     for (const t of list) {
       const { e, dx, dz, d, front, ms } = t;
       if (riposte && e !== magnet && magnet && magnet.state !== 'dead') continue; // a riposta é para um alvo só
-      if (ms.state === 'evade' && !riposte) { this.say(e.body.pos, 'DESVIOU', '#c8d2da'); continue; }
-      // os habilidosos APARAM golpes leves — muito mais se você repete o mesmo golpe no mesmo ritmo.
-      // Pesado, chute, riposta e execução não dá para aparar; a estocada correndo é mais difícil.
-      if (!heavy && !riposte && !exec && !dash && front && !e.replica && !e.creature && !(e.disarmedT > 0) && !(e.brokenT > 0)
+      if (ms.state === 'evade' && !riposte && !fury) { this.say(e.body.pos, 'DESVIOU', '#c8d2da'); continue; }
+      // os espadachins habilidosos APARAM o 1º golpe de uma sequência martelada no mesmo ritmo
+      // (atordoado ele não apara; pesado, chute, riposta, execução e fúria não dá para aparar)
+      if (!power && !dash && front && !e.replica && !e.creature && !(e.disarmedT > 0) && !(e.brokenT > 0)
         && (ms.state === 'idle' || ms.state === 'recover' || ms.state === 'guard')) {
-        const sk = SKILL[e.type] || 0, ch = sk * (TACTIC.parry + TACTIC.parrySpam * this.spamScore()) * (mode === 'thrust' ? 0.5 : 1) * (ms.state === 'guard' ? 1.5 : 1) * (ms.flinch > 0 ? 0 : 1);
+        const sk = SKILL[e.type] || 0, ch = sk >= 0.75 ? sk * TACTIC.parrySpam * Math.max(0, this.spamScore() - 0.5) * 2 * (mode === 'thrust' ? 0.5 : 1) : 0;
         if (Math.random() < ch) { this.enemyParry(e, dx / d, dz / d); return 1; }
       }
       hits++;
-      // espada com espada: bater (leve) enquanto ele está atacando → as lâminas se chocam e ele se defende
-      const late = (ms.state === 'strike' || (ms.state === 'windup' && ms.move && !ms.move.kick)) && !(ms.move && ms.move.unblock); // imbloqueável não choca
-      if (late && front && !heavy && !riposte && !dash) {
+      const armored = this.armored(e);
+      // espada com espada: acertar no instante em que a lâmina dele desce → as lâminas se chocam
+      const late = ms.state === 'strike' && ms.anim !== 'kick' && !(ms.move && (ms.move.unblock || ms.move.kick)) && !armored;
+      if (late && front && !power && !dash) {
         clashed = true;
-        // espadachins às vezes travam as lâminas (cabo de força); senão, o choque normal
         const bindK = MELEE.bind.chance * (e.type === 'duelista' || e.type === 'pirata' || e.type === 'fantasma' ? 1.3 : e.def.boss ? 0.8 : 0.7);
         if (!this.bind && !e.replica && !(e.disarmedT > 0) && !e.creature && Math.random() < bindK) { this.startBind(e); return 1; }
         this.clashEnemy(e, dx / d, dz / d);
         this.addPosture(e, MELEE.posture.clash);
+        this.addStyle('clash');
         continue;
       }
-      let dmg = G.combat.dmgOf(w) * mult * G.survival.dmgMul * (1 + Math.min(this.chain, MELEE.chain.max) * MELEE.chain.bonus), label = null, color = '#ffffff', sound = 'hit';
+      const R = this.style.rank;
+      let dmg = G.combat.dmgOf(w) * mult * G.survival.dmgMul * (1 + MELEE.style.dmg[R]) * (fury ? MELEE.fury.dmg : 1);
+      let label = null, color = '#ffffff', sound = 'hit', stun = 0, kn = knock;
       if (exec) { // execução: mata os comuns; tira um bom pedaço dos chefes
         dmg = e.def.boss ? Math.max(dmg * 2, (e.max || e.def.hp) * MELEE.exec.bossFrac) : Math.max(dmg * 4, e.hp + 1);
         label = 'EXECUÇÃO'; color = '#ff7a4a'; sound = 'riposte'; e.brokenT = 0;
-      } else if (riposte) { label = 'RIPOSTA'; color = '#ffd23f'; sound = 'riposte'; } // já é o golpe forte: não soma o crítico
+      } else if (riposte) { label = 'RIPOSTA'; color = '#ffd23f'; sound = 'riposte'; stun = 0.6; } // já é o golpe forte: não soma o crítico
       else if (ms.state === 'stagger') { dmg *= MELEE.crit; label = 'CRÍTICO'; color = '#ffb347'; }
-      else if (ms.state === 'clashed') { dmg *= 1.4; label = 'ABERTO'; color = '#ffe9a8'; }
-      else if (ms.state === 'guard' && front) {
-        if (heavy) { this.staggerEnemy(e, MELEE.guardBreak); label = 'GUARDA QUEBRADA'; color = '#ffd166'; dmg *= 0.8; sound = 'break'; } // ataque potente abre a guarda por ~4 s
+      else if (ms.state === 'clashed') { dmg *= 1.4; label = 'ABERTO'; color = '#ffe9a8'; stun = 0.4; }
+      else if (ms.state === 'guard' && front && !fury) {
+        if (heavy) { this.staggerEnemy(e, MELEE.guardBreak); label = 'GUARDA QUEBRADA'; color = '#ffd166'; dmg *= 0.8; sound = 'break'; } // pesado abre a guarda
         else if (mode === 'thrust') { // estocada correndo fura a guarda (parte do dano passa) e desequilibra
-          dmg *= MELEE.dirAtk.thrust.guard; label = 'PERFUROU'; color = '#bfe6ff'; ms.t = Math.min(ms.t, 0.15);
+          dmg *= MELEE.dirAtk.thrust.guard; label = 'PERFUROU'; color = '#bfe6ff'; ms.t = Math.min(ms.t, 0.15); stun = 0.3;
           this.addPosture(e, G.combat.dmgOf(w) * MELEE.posture.blocked * 1.4);
-        } else {
+        } else { // a guarda RACHA: cada golpe leve empurra, passa um pouco de dano e o 3º quebra a guarda
+          ms.crack = (ms.crack || 0) + 1;
           this.addPosture(e, G.combat.dmgOf(w) * mult * MELEE.posture.blocked);
-          dmg *= 0.1; label = 'DEFENDEU'; color = '#8fd3ff'; knock *= 0.3; sound = 'block';
-          // pirata que defende responde rápido (riposta) — use o chute para abrir a guarda
-          if (Math.random() < (RIPOSTE_CHANCE[e.type] || 0)) { ms.riposte = true; ms.t = Math.min(ms.t, 0.12); }
-          else ms.t = Math.max(ms.t, 0.5); // e segura a guarda mais um pouco
+          if (ms.crack >= MELEE.guard.crack) {
+            ms.crack = 0; this.staggerEnemy(e, 1.1); label = 'GUARDA QUEBRADA'; color = '#ffd166'; sound = 'break'; dmg *= 0.6;
+          } else {
+            dmg *= MELEE.guard.mult; label = ms.crack === 1 ? 'DEFENDEU' : null; color = '#8fd3ff'; kn *= 0.6; sound = 'block';
+            ms.t = Math.max(0.3, ms.t - 0.25);
+            // alguns devolvem rápido depois de defender (use o chute para abrir a guarda de vez)
+            if (ms.crack === 1 && Math.random() < (RIPOSTE_CHANCE[e.type] || 0) * 0.6) { ms.riposte = true; ms.t = Math.min(ms.t, 0.14); }
+          }
         }
-      } else if (ms.state === 'windup' && (heavy || finisher || (ms.move && ms.move.kick) || ms.t > (ms.move ? ms.move.wind * 0.5 : 0))) {
-        this.staggerEnemy(e, heavy ? 0.9 : 0.45); label = 'INTERROMPIDO'; color = '#ffd166';
-      } else if (ms.state === 'idle' || ms.state === 'recover') {
-        ms.flinch = dash ? 0.3 : 0.16; // leve tranco: o golpe "pega" e ele perde o tempo do próximo ataque
-        e.cd = Math.max(e.cd, 0.35);
-        if (dash && !label) { label = 'INVESTIDA'; color = '#9fe8ff'; }
+      } else if (armored && !power) { // ARMADURA: o golpe entra, mas ele não para (esquive/apare ou use pesado/chute)
+        dmg *= 0.75; kn = 0; sound = 'armor';
+        if (!ms.armorSaid) { ms.armorSaid = true; label = 'ARMADURA'; color = '#ff9a3a'; }
+      } else { // golpe limpo: atordoa e interrompe o aviso
+        if (ms.state === 'windup' && ms.move && !ms.move.kick) { label = 'INTERROMPIDO'; color = '#ffd166'; }
+        stun = heavy ? 0.9 + charge * 0.3 : finisher ? 0.7 : dash ? 0.45 : MELEE.light.stun[Math.min(2, step)] || 0.32;
+        if (fury) stun = Math.max(stun, 0.45);
+        if (e.def.boss) stun *= 0.4; // chefes só cambaleiam um instante
       }
       const at = new THREE.Vector3(e.body.pos.x - dx / d * 0.3, e.body.pos.y + 1.2, e.body.pos.z - dz / d * 0.3);
       if (sound === 'block') { sfx.block(at); this.sparks(at, 8); }
+      else if (sound === 'armor') { sfx.metalHit(at); this.sparks(at, 10); if (G.vfx) G.vfx.sparks(at, 10, 0xff9a3a, 5, 0.3); }
       else if (sound === 'break') sfx.guardBreak(at);
       else if (sound === 'riposte') sfx.riposte(at);
       else sfx.hit(at, heavy || finisher);
-      if (sound !== 'block') { // acerto limpo: jato de faíscas/pedaços na direção do golpe
+      if (sound !== 'block' && sound !== 'armor') { // acerto limpo: jato de faíscas/pedaços na direção do golpe
         clean++;
-        if (G.vfx) G.vfx.slash(at, dx / d, dz / d, e.def.cor || 0xaa3333, riposte ? 2.2 : heavy ? 1.4 + charge * 0.6 : finisher ? 1.1 : 0.6);
+        if (G.vfx) G.vfx.slash(at, dx / d, dz / d, e.def.cor || 0xaa3333, riposte ? 2.2 : heavy ? 1.4 + charge * 0.6 : finisher ? 1.2 : fury ? 1 : 0.6);
       }
       G.enemies.damage(e, Math.round(dmg));
-      if (e.state === 'dead') kills++;
-      else if (sound !== 'block') this.addPosture(e, riposte ? MELEE.posture.riposte : dmg * MELEE.posture.hit * (heavy ? 1.5 : 1));
-      // golpe pesado, final do combo ou riposta que entrou limpo: derruba (cai de costas e levanta)
-      if ((heavy || finisher || riposte) && sound !== 'block' && sound !== 'break' && e.state !== 'dead' && G.enemies.knockDown(e, heavy || riposte ? 1.35 : 1.1)) {
-        this.staggerEnemy(e, heavy || riposte ? 1.35 : 1.1); e.downKnock = 1.35;
-        if (!label) { label = 'DERRUBOU'; color = '#ffb347'; }
+      if (fury && sound !== 'block') G.survival.vida = Math.min(100, G.survival.vida + MELEE.fury.leech); // fúria: cada acerto devolve um pouco de vida
+      if (e.state === 'dead') {
+        kills++;
+        this.fling(e, dx / d, dz / d, heavy || finisher || riposte || exec ? 8 : 4.5);
+      } else {
+        if (sound !== 'block' && sound !== 'armor') this.addPosture(e, riposte ? MELEE.posture.riposte : dmg * MELEE.posture.hit * (heavy ? 1.5 : 1));
+        // golpe pesado, final do combo ou riposta que entrou limpo: ARREMESSA e derruba (cai de costas e levanta)
+        if ((heavy || finisher || riposte) && stun > 0 && G.enemies.knockDown(e, heavy || riposte ? 1.35 : 1.1)) {
+          this.staggerEnemy(e, heavy || riposte ? 1.35 : 1.1); e.hitsTaken = [];
+          this.launch(e, dx / d, dz / d, (heavy ? 7 + charge * 4 : finisher ? 6.5 : 5) * (e.def.scale > 1.2 ? 0.6 : 1), heavy ? 3.4 : 2.6);
+          kn = 0;
+          if (!label) { label = heavy ? 'ARREMESSOU' : 'DERRUBOU'; color = '#ffb347'; }
+        } else if (stun > 0) {
+          // apanhou 4 seguidos: em vez de cambalear, REVIDA com armadura (a sua deixa para defender)
+          if (!fury && !exec && this.countHit(e)) { stun = 0; this.revide(e); }
+          else this.hitstunEnemy(e, stun);
+        }
       }
-      const kn = knock * (e.downKnock || 1); e.downKnock = 0;
-      this.knockEnemy(e, dx / d * kn, dz / d * kn);
+      if (kn && e.state !== 'dead') this.knockEnemy(e, dx / d * kn, dz / d * kn);
       this.num(e.body.pos, Math.round(dmg), color, label);
+      if (sound !== 'block' && sound !== 'armor') {
+        this.gainFury(exec ? MELEE.fury.gain.kill : heavy ? MELEE.fury.gain.heavy : finisher ? MELEE.fury.gain.finisher : riposte ? MELEE.fury.gain.riposte : MELEE.fury.gain.hit);
+        this.addStyle(exec ? 'exec' : riposte ? 'riposte' : heavy ? 'heavy' : finisher ? 'finisher' : dash ? 'dash' : mode === 'thrust' ? 'thrust' : 'light');
+      }
     }
     // martelo: martelar uma peça da jangada conserta ela
     if (w.tool === 'martelo' && G.naval && G.naval.hammer()) hits++;
@@ -742,16 +989,16 @@ export class Melee {
       this.swingPose = { pose: 'clash', t: 0, dur: 0.3 };
     } else if (hits) {
       // impacto: quanto mais forte o golpe, mais o mundo "trava", a câmera dá tranco e o FOV fecha
-      const power = riposte ? 2.6 : heavy ? 1.6 + charge * 0.6 : finisher ? 1.35 : dash ? 1.2 : 1;
+      const pw = riposte ? 2.6 : heavy ? 1.6 + charge * 0.6 : finisher ? 1.45 : dash ? 1.2 : fury ? 1.25 : 1;
       const extra = Math.min(2, hits - 1) * 0.012;
-      G.hitStop = (riposte ? 0.13 : heavy ? 0.09 + charge * 0.04 : finisher ? 0.085 : dash ? 0.07 : 0.055) + extra;
-      if (G.events) G.events.shake = Math.max(G.events.shake, riposte ? 0.45 : heavy ? 0.3 + charge * 0.15 : finisher ? 0.2 : 0.12);
-      if (G.viewmodel && pl.firstPerson) G.viewmodel.onMeleeHit(power);
-      if (pl.punchFov && clean) pl.punchFov(-(power - 0.6) * 2.8);
-      if (clean) { this.chain++; this.chainT = MELEE.chain.window; }
-      // golpe de misericórdia (riposta ou pesado que mata): câmera lenta curtinha
+      G.hitStop = (riposte ? 0.13 : heavy ? 0.09 + charge * 0.04 : finisher ? 0.09 : dash ? 0.07 : clean ? 0.06 : 0.04) + extra;
+      if (G.events) G.events.shake = Math.max(G.events.shake, riposte ? 0.45 : heavy ? 0.3 + charge * 0.15 : finisher ? 0.24 : 0.13);
+      if (G.viewmodel && pl.firstPerson) G.viewmodel.onMeleeHit(clean ? pw : 0.6);
+      if (pl.punchFov && clean) pl.punchFov(-(pw - 0.6) * 2.8);
+      if (clean) { this.chain++; this.chainT = MELEE.chain.window; this.combatT = 0; }
       if (exec) { G.slowMo = 0.55; G.slowMoScale = 0.25; G.hitStop = 0.16; if (pl.punchFov) pl.punchFov(-8); if (G.events) G.events.shake = Math.max(G.events.shake, 0.6); }
       else if (riposte || (kills && (heavy || finisher))) { G.slowMo = riposte ? 0.32 : 0.2; G.slowMoScale = 0.35; }
+      if (kills) this.onKills(kills);
     } else {
       if (riposte || dash) sfx.whiff(p);
       // golpe no vento perto de um inimigo habilidoso: ele aproveita a abertura
@@ -762,6 +1009,109 @@ export class Melee {
       }
     }
     return hits;
+  }
+
+  // ---------- reação dos inimigos aos golpes ----------
+  // Golpe dele com ARMADURA: pesados, imbloqueáveis, giros e saltos (e o revide); chefes no meio do golpe.
+  armored(e) {
+    const ms = e.m; if (!ms) return false;
+    if (e.armorT > 0) return true;
+    if (ms.state !== 'windup' && ms.state !== 'strike') return false;
+    if (e.def.boss) return true;
+    const mv = ms.move; return !!mv && !!(mv.heavy || mv.unblock || mv.sweep || mv.leap);
+  }
+  // Atordoamento curto de um golpe limpo (sem estrelinhas): larga o golpe que estava armando.
+  hitstunEnemy(e, dur) {
+    const ms = e.m || (e.m = { state: 'idle', t: 0 });
+    if (e.replica) { this.G.net.send({ t: 'emod', id: e.id, hs: Math.round(dur * 100) / 100 }); return; }
+    if (e.def.ranged) { e.cd = Math.max(e.cd || 0, dur + 0.25); e.burstLeft = 0; e.aim = 0; return; } // atirador: perde o tiro e a mira
+    if (ms.state === 'stagger' && ms.t >= dur) return; // já está mais atordoado
+    if (ms.token) { this.tokens.delete(e); ms.token = false; } // a vez de atacar passa para outro (a pressão continua)
+    Object.assign(ms, { state: 'hitstun', t: dur, dur, move: null, base: null, hit: 0, riposte: false, flinch: 0, armorSaid: false });
+    this.setTell(e, null);
+  }
+  // conta os golpes seguidos que ele levou; true = chegou a hora do REVIDE
+  countHit(e) {
+    if (e.creature || e.replica || e.def.ranged || e.disarmedT > 0 || e.brokenT > 0) return false;
+    const B = MELEE.breakout, now = performance.now();
+    e.hitsTaken = (e.hitsTaken || []).filter((t) => now - t < B.window * 1000);
+    e.hitsTaken.push(now);
+    if (e.hitsTaken.length < (e.def.boss ? B.bossHits : B.hits)) return false;
+    e.hitsTaken = [];
+    return true;
+  }
+  // REVIDE: ele aguenta a sequência e devolve logo — empurrão (chute) ou um golpe pesado com armadura
+  revide(e) {
+    const G = this.G, ms = e.m;
+    e.armorT = MELEE.breakout.armorT;
+    if (!ms.token) { ms.token = true; this.tokens.add(e); }
+    const kick = Math.random() < 0.4 && !(e.disarmedT > 0);
+    Object.assign(ms, { state: 'windup', t: kick ? 0.34 : 0.42, move: kick ? { wind: 0.34, mult: 0.7, kick: true } : { wind: 0.42, mult: 1.1, heavy: true },
+      hit: 0, base: null, mixed: true, read: true, cued: false, armorSaid: false });
+    this.say(e.body.pos, 'REVIDE!', '#ff5b4b', true);
+    sfx.swing(e.body.pos, true);
+    if (G.vfx) { const p = e.body.pos; G.vfx.ring({ x: p.x, y: p.y + 0.05, z: p.z }, { color: 0xff5b3a, from: 0.3, to: 2.2, life: 0.3, opacity: 0.7 }); }
+  }
+  // ARREMESSO: empurrão forte com pulinho; voando ele bate em paredes e em outros inimigos
+  launch(e, nx, nz, v, up) {
+    if (e.creature || e.state === 'dead') return;
+    const boss = !!e.def.boss, k = boss ? 0.3 : 1;
+    this.knockEnemy(e, nx * v * k, nz * v * k, boss ? 0 : up);
+    if (boss || e.replica) return;
+    e.flyT = 0.75; e.flyBy = 'L'; e.flyHit = new Set([e]);
+    e.body.vel.y = Math.max(e.body.vel.y || 0, up); e.body.grounded = false;
+  }
+  // voando: bateu na parede (PAREDE!) ou em outro inimigo (STRIKE! derruba os dois)
+  flyCheck(e) {
+    const G = this.G, k = e.knock, sp = Math.hypot(k.x, k.z);
+    if (sp < MELEE.fly.min) return;
+    const p = e.body.pos, nx = k.x / sp, nz = k.z / sp, y = p.y + 1.0 * (e.def.scale || 1), mine = e.flyBy === 'L';
+    if (G.colliders.segmentBlocked(p.x, y, p.z, p.x + nx * 0.75, y, p.z + nz * 0.75)) {
+      e.knock = null; e.flyT = 0;
+      G.enemies.damage(e, MELEE.fly.wallDmg, e.flyBy || 'L');
+      if (e.state !== 'dead') { this.staggerEnemy(e, MELEE.fly.wallStun); G.enemies.knockDown(e, 1.2); }
+      const at = { x: p.x + nx * 0.5, y, z: p.z + nz * 0.5 };
+      this.say(p, 'PAREDE!', '#ffb347', true); sfx.kick(p); sfx.hit(p, true);
+      if (G.vfx) { G.vfx.dust(at, 14, 0xcbbf9e, 3); G.vfx.sparks(at, 10, 0xffd27a, 5, 0.35); }
+      G.hitStop = Math.max(G.hitStop || 0, 0.07);
+      if (G.events) G.events.shake = Math.max(G.events.shake, 0.3);
+      if (mine) { this.gainFury(MELEE.fury.gain.fly); this.addStyle('wall'); }
+      return;
+    }
+    for (const o of G.enemies.list) {
+      if (o === e || o.state === 'dead' || o.creature || (e.flyHit && e.flyHit.has(o)) || Math.abs(o.body.pos.y - p.y) > 1.6) continue;
+      const d = Math.hypot(o.body.pos.x - p.x, o.body.pos.z - p.z);
+      if (d > 1.15 + (o.def.hitR || 0)) continue;
+      if (e.flyHit) e.flyHit.add(o);
+      G.enemies.damage(o, MELEE.fly.strikeDmg, e.flyBy || 'L'); G.enemies.damage(e, MELEE.fly.strikeDmg * 0.5, e.flyBy || 'L');
+      if (o.state !== 'dead' && !o.def.boss) {
+        this.hitstunEnemy(o, MELEE.fly.strikeStun); G.enemies.knockDown(o, 1.1);
+        o.knock = { x: k.x * 0.6, z: k.z * 0.6 }; o.flyT = 0.4; o.flyBy = e.flyBy; o.flyHit = new Set([o, e]);
+      }
+      k.x *= 0.35; k.z *= 0.35;
+      this.say(o.body.pos, 'STRIKE!', '#9fe8ff', true); sfx.kick(o.body.pos);
+      G.hitStop = Math.max(G.hitStop || 0, 0.06);
+      if (G.events) G.events.shake = Math.max(G.events.shake, 0.25);
+      if (mine) { this.gainFury(MELEE.fury.gain.fly); this.addStyle('strike'); }
+      break;
+    }
+  }
+  // inimigo morto pelo golpe: o corpo é arremessado na direção do golpe
+  fling(e, nx, nz, v) {
+    if (e.replica || e.creature) return;
+    e.fling = { vx: nx * v, vz: nz * v, vy: 2.5 + v * 0.25, y0: e.body.pos.y };
+  }
+  // matou: o último inimigo da luta ganha câmera lenta de cinema
+  onKills(n) {
+    const G = this.G, pp = G.player.body.pos;
+    this.gainFury(MELEE.fury.gain.kill * n); this.addStyle('kill');
+    const left = G.enemies.list.some((e) => e.state !== 'dead' && !e.creature && !e.def.ranged && Math.hypot(e.body.pos.x - pp.x, e.body.pos.z - pp.z) < 16 && (e.state === 'chase' || e.state === 'attack' || e.state === 'boarded'))
+      || G.enemies.list.some((e) => e.state !== 'dead' && !e.creature && e.def.ranged && Math.hypot(e.body.pos.x - pp.x, e.body.pos.z - pp.z) < 22 && (e.state === 'chase' || e.state === 'attack' || e.state === 'boarded'));
+    if (left) return;
+    G.slowMo = 0.85; G.slowMoScale = 0.22; G.hitStop = Math.max(G.hitStop || 0, 0.12);
+    if (G.player.punchFov) G.player.punchFov(-9);
+    if (G.events) G.events.shake = Math.max(G.events.shake, 0.4);
+    if (G.hud.flash) G.hud.flash('parry');
   }
 
   clashEnemy(e, nx, nz) {
@@ -778,9 +1128,9 @@ export class Melee {
 
   // ---------- inimigos ----------
   // Empurrão causado pelo jogador local: num inimigo-réplica (multiplayer) o host é que aplica.
-  knockEnemy(e, x, z) {
+  knockEnemy(e, x, z, up = 0) {
     e.knock = { x, z };
-    if (e.replica) this.G.net.send({ t: 'emod', id: e.id, kn: [Math.round(x * 10) / 10, Math.round(z * 10) / 10] });
+    if (e.replica) this.G.net.send({ t: 'emod', id: e.id, kn: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], ...(up ? { up: Math.round(up * 10) / 10 } : {}) });
   }
   // devolve a vez de atacar: o próximo só começa depois de um respiro curto
   releaseToken(e) {
@@ -796,15 +1146,26 @@ export class Melee {
     this.setTell(e, null);
   }
 
+  // Empurrão/arremesso a cada quadro (corpo a corpo pelo enemyTick; atiradores direto pela IA deles)
+  applyKnock(e, dt) {
+    if (e.knock) {
+      const fly = e.flyT > 0;
+      if (fly) this.flyCheck(e); // arremessado: parede / outro inimigo no caminho
+      if (e.knock) {
+        e.body.pos.x += e.knock.x * dt; e.body.pos.z += e.knock.z * dt;
+        const k = Math.exp(-(fly ? MELEE.fly.decay : 7) * dt); e.knock.x *= k; e.knock.z *= k;
+        if (Math.abs(e.knock.x) + Math.abs(e.knock.z) < 0.05) e.knock = null;
+      }
+    }
+    if (e.flyT > 0) e.flyT -= dt;
+    if (e.armorT > 0) e.armorT -= dt;
+  }
+
   // Chamado a cada quadro para inimigos de corpo a corpo próximos do jogador.
   // Retorna { pose, progress, hold } — hold = parar de andar.
   enemyTick(e, dt, dist) {
     const G = this.G, ms = e.m || (e.m = { state: 'idle', t: 0 }), def = e.def;
-    if (e.knock) {
-      e.body.pos.x += e.knock.x * dt; e.body.pos.z += e.knock.z * dt;
-      const k = Math.exp(-7 * dt); e.knock.x *= k; e.knock.z *= k;
-      if (Math.abs(e.knock.x) + Math.abs(e.knock.z) < 0.05) e.knock = null;
-    }
+    this.applyKnock(e, dt);
     this.updateStars(e, dt, ms.state === 'stagger');
     this.updatePosture(e, dt);
     if (e.disarmedT > 0 && (e.disarmedT -= dt) <= 0) { // pega a arma de volta
@@ -819,6 +1180,9 @@ export class Melee {
       case 'stagger':
         if (ms.t <= 0) ms.state = 'idle';
         return { pose: 'stagger', hold: true };
+      case 'hitstun': // golpe limpo: cambaleia um instante e perde o golpe que estava armando
+        if (ms.t <= 0) { ms.state = 'idle'; e.cd = Math.max(e.cd, 0.12); }
+        return { pose: 'stagger', progress: clamp(1 - ms.t / (ms.dur || 0.3), 0, 1), hold: true };
       case 'guard':
         if (ms.t <= 0) {
           ms.state = 'idle'; e.cd = Math.min(e.cd, 0.2);
@@ -863,6 +1227,7 @@ export class Melee {
         // golpe atrasado: o braço chega no alto e SEGURA (p fica em 1) até soltar
         const p = Math.min(1, (1 - ms.t / mv.wind) * mv.wind / Math.max(0.05, mv.wind - feint));
         if (mv.dash && ms.hit === 0) this._dashIn(e, ms.t, mv); // investida: corre até o alvo durante o aviso
+        if (mv.leap && ms.hit === 0) this._leapIn(e, ms.t, mv, ms); // salto: pula em cima do alvo
         // aviso de parry: o "!" fica branco no tempo certo (um pouco antes da janela, pelo tempo de reação)
         const tgtLocal = !e.tgt || e.tgt.local !== false;
         const cue = !ms.move.kick && !ms.move.unblock && tgtLocal && ms.t <= (ms.move.heavy ? MELEE.block.heavyParry : MELEE.block.parry) + MELEE.block.cueLead;
@@ -870,17 +1235,19 @@ export class Melee {
         this.setTell(e, ms.move, p, cue);
         if (ms.t <= 0) {
           ms.state = 'strike'; ms.t = 0.16; ms.hit = ms.hit || ms.move.hits || 1; ms.cued = false;
-          ms.anim = ms.move.kick ? 'kick' : ms.move.heavy ? 'slam' : ms.move.sweep ? 'spin' : ms.move.dash ? 'thrust' : LIGHT_POSES[(Math.random() * LIGHT_POSES.length) | 0];
+          ms.anim = ms.move.kick ? 'kick' : ms.move.heavy || ms.move.leap ? 'slam' : ms.move.sweep ? 'spin' : ms.move.dash ? 'thrust' : LIGHT_POSES[(Math.random() * LIGHT_POSES.length) | 0];
+          ms.leapt = false;
           if (ms.move.sweep) ms.t = 0.26; // o giro leva mais tempo
           if (!ms.move.kick) sfx.swing(e.body.pos, !!(ms.move.heavy || ms.move.unblock));
           // investida: o golpe avança em direção ao jogador (recuar um passo não basta)
           const pp = (e.tgt && e.tgt.pos) || G.player.body.pos, dx = pp.x - e.body.pos.x, dz = pp.z - e.body.pos.z, l = Math.hypot(dx, dz) || 1;
-          if (l > 1.1 && !ms.move.sweep) e.knock = { x: dx / l * MELEE.enemy.lunge, z: dz / l * MELEE.enemy.lunge };
+          if (l > 1.1 && !ms.move.sweep && !ms.move.leap) e.knock = { x: dx / l * MELEE.enemy.lunge, z: dz / l * MELEE.enemy.lunge };
           if (ms.move.shock && G.vfx) G.vfx.shock({ x: e.body.pos.x + dx / l * 1.2, y: e.body.pos.y, z: e.body.pos.z + dz / l * 1.2 }, ms.move.unblock ? 0xb06aff : 0xe8d2a0, (ms.move.aoe || 3) * 1.4);
           if (ms.move.shock && G.events) G.events.shake = Math.max(G.events.shake, 0.25 * clamp(1 - dist / 12, 0, 1));
           this.enemyHit(e, ms.move, dist);
         }
         if (mv.kick) return { pose: 'kick', progress: p * 0.28, hold: true };
+        if (mv.leap) return { pose: ms.leapt ? 'jump' : 'heavyWindup', progress: ms.leapt ? 0.5 : p, hold: true };
         return { pose: mv.heavy || mv.unblock ? 'heavyWindup' : mv.sweep ? 'charge' : 'windup', progress: p, hold: !mv.dash || ms.hit > 0 };
       }
       case 'strike': {
@@ -915,7 +1282,7 @@ export class Melee {
         return { pose: 'sidestep', progress: 1 - ms.t / 0.3, hold: true };
       case 'recover':
         if (ms.t <= 0) {
-          ms.state = 'idle'; e.cd = def.cd * (0.45 + Math.random() * 0.45);
+          ms.state = 'idle'; e.cd = def.cd * (0.25 + Math.random() * 0.35);
           if (ms.token) { this.releaseToken(e); }
         }
         return { pose: 'walk', hold: true };
@@ -927,7 +1294,8 @@ export class Melee {
     const pl = e.tgt || G.enemies.localT, mine = pl.local !== false;
     if (mine && dist < 3.2 && (this.charging || (G.combat.swing > 0 && this.pending)) && !ms.guardTried) {
       ms.guardTried = true;
-      if (Math.random() < (GUARD_CHANCE[e.type] || 0)) { ms.state = 'guard'; ms.t = 0.8 + Math.random() * 0.5; return { pose: 'guard', hold: true }; }
+      const hitNow = e.hitsTaken && e.hitsTaken.length && performance.now() - e.hitsTaken[e.hitsTaken.length - 1] < 1200; // apanhando: não dá tempo de levantar a guarda
+      if (!hitNow && Math.random() < (GUARD_CHANCE[e.type] || 0) * 0.6) { ms.state = 'guard'; ms.t = 0.8 + Math.random() * 0.5; ms.crack = 0; return { pose: 'guard', hold: true }; }
     }
     if (!this.pending && !this.charging) ms.guardTried = false;
     // carregando o pesado colado nele: os habilidosos interrompem com um golpe rápido
@@ -945,7 +1313,7 @@ export class Melee {
     if (mine && this.pending && dist < 2.8 && !ms.evadeTried) {
       ms.evadeTried = true;
       const dg = def.dodge, ready = !dg || performance.now() >= (e.dodgeAt || 0); // esquivos: chance alta, mas com recarga
-      if (ready && Math.random() < (dg ? dg.chance : EVADE_CHANCE[e.type] || 0)) {
+      if (ready && Math.random() < (dg ? dg.chance * 0.6 : (EVADE_CHANCE[e.type] || 0) * 0.7)) {
         if (dg) e.dodgeAt = performance.now() + dg.cd * 1000;
         const pp = pl.pos || G.player.body.pos, dx = pp.x - e.body.pos.x, dz = pp.z - e.body.pos.z, l = Math.hypot(dx, dz) || 1, sd = Math.random() < 0.5 ? 1 : -1;
         e.knock = { x: -dz / l * 7 * sd - dx / l * 2, z: dx / l * 7 * sd - dz / l * 2 };
@@ -965,12 +1333,12 @@ export class Melee {
     const free = ms.token || punisher || (gang ? busy < 2 : busy < MELEE.tokens && performance.now() >= (this.gapUntil || 0));
     const all = MOVES[e.type] || MOVES.melee, near = dist < def.range + 0.4;
     // longe demais para o golpe normal, mas no alcance de uma investida?
-    let moves = near ? all : all.filter((m) => m.dash && dist < def.range + m.dash);
+    let moves = near ? all : all.filter((m) => (m.dash && dist < def.range + m.dash) || (m.leap && dist > def.range + 1.2 && dist < def.range + m.leap));
     if (e.disarmedT > 0) moves = moves.filter((m) => !m.heavy && !m.unblock && !m.sweep && !m.aoe); // sem arma: só socos e chutes
     if (!pl.dead && !pl.downed && moves.length && e.cd <= 0 && e.los !== false && e.engaged !== false && free) {
       // contra quem fica só defendendo, o chute e o golpe imbloqueável ficam bem mais prováveis
       const turtle = mine ? this.blocking : pl.guard;
-      const wOf = (m) => m.w * ((m.kick || m.unblock) && turtle ? 4 : 1) * (m.dash && near ? 0.35 : 1), total = moves.reduce((s, m) => s + wOf(m), 0);
+      const wOf = (m) => m.w * ((m.kick || m.unblock) && turtle ? 4 : 1) * (m.dash && near ? 0.35 : 1) * (m.leap ? (near ? 0 : 2.5) : 1), total = moves.reduce((s, m) => s + wOf(m), 0);
       let r = Math.random() * total, move = moves[0];
       for (const m of moves) { r -= wOf(m); if (r <= 0) { move = m; break; } }
       if (e.enraged) move = { ...move, wind: move.wind * 0.82, hits: move.hits ? move.hits + 1 : move.heavy || move.unblock ? 1 : 2, seq: move.seq ? [...move.seq, 0.16] : move.seq }; // fúria: mais rápido e um golpe a mais
@@ -979,7 +1347,9 @@ export class Melee {
       ms.mixed = false; ms.read = false;
       if (move.unblock && mine && dist < 10) this.say(e.body.pos, 'IMBLOQUEÁVEL', '#c88aff');
       else if (mine && dist < 10) this.bark(e);
-      return { pose: move.heavy || move.unblock ? 'heavyWindup' : move.kick ? 'kick' : 'windup', progress: 0, hold: !move.dash };
+      ms.leapt = false; ms.armorSaid = false;
+      if (move.leap && mine && dist < 12) this.say(e.body.pos, 'SALTO!', '#ffb347');
+      return { pose: move.heavy || move.unblock || move.leap ? 'heavyWindup' : move.kick ? 'kick' : 'windup', progress: 0, hold: !move.dash };
     }
     return null; // segue a IA normal (perseguir/rodear)
   }
@@ -994,6 +1364,23 @@ export class Melee {
     e.knock = { x: dx / l * v, z: dz / l * v };
     e.yaw = Math.atan2(dx, dz);
     if (this.G.vfx && Math.random() < 0.5 && e.body.grounded !== false) this.G.vfx.dust(p, 2, 0xcbbf9e, 1.5);
+  }
+
+  // Salto: no meio do aviso ele pula e cai em cima do alvo (golpe em área ao pousar, com armadura).
+  _leapIn(e, remain, mv, ms) {
+    if (remain > mv.wind * 0.75) return; // agacha um instante (aviso) e decola
+    const T = e.tgt || this.G.enemies.localT, pp = T.pos || this.G.player.body.pos, p = e.body.pos;
+    const dx = pp.x - p.x, dz = pp.z - p.z, l = Math.hypot(dx, dz) || 1, gap = l - e.def.range * 0.6 - (e.def.hitR || 0);
+    if (!ms.leapt) { // decola
+      ms.leapt = true;
+      e.body.vel.y = CFG.gravity * Math.max(0.2, remain) * 0.5; e.body.grounded = false;
+      if (this.G.vfx) this.G.vfx.dust(p, 8, 0xcbbf9e, 2.5);
+      sfx.swing(p, true);
+    }
+    if (gap <= 0) { e.knock = null; return; }
+    const v = clamp(gap / Math.max(0.08, remain), 0, 16);
+    e.knock = { x: dx / l * v, z: dz / l * v };
+    e.yaw = Math.atan2(dx, dz);
   }
 
   enemyHit(e, move, dist) {
@@ -1023,6 +1410,7 @@ export class Melee {
       G.slowMo = 0.45; G.slowMoScale = 0.3;
       this.riposte = { t: MELEE.riposte.window, e: attacker, kind: 'dodge' };
       this.stamina = Math.min(MELEE.stamina.max, this.stamina + 10);
+      this.gainFury(MELEE.fury.gain.dodge); this.addStyle('dodge');
       if (G.player.punchFov) G.player.punchFov(3);
       return;
     }
@@ -1067,6 +1455,7 @@ export class Melee {
           this.knockEnemy(attacker, ax / l * 2.4, az / l * 2.4);
           this.stamina = Math.min(MELEE.stamina.max, this.stamina + 15);
           this.riposte = { t: MELEE.riposte.window, e: attacker, kind: 'parry' };
+          this.gainFury(MELEE.fury.gain.parry); this.addStyle('parry');
           this.say(attacker.body.pos, heavy ? 'PARRY PERFEITO!' : 'PARRY!', '#ffe14d', true);
           sfx.parry(pp);
           // trava curta + câmera lenta: dá tempo de ver o inimigo aberto e mandar a riposta

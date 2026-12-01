@@ -66,12 +66,12 @@ const HEAR = 3.5;                              // perto assim ele percebe mesmo 
 // Só alguns corpo a corpo ficam "engajados" (perto); os outros esperam num anel mais afastado,
 // rodeando devagar, e entram aos poucos (rodízio). Atiradores também revezam as rajadas.
 export const COMBAT_DIRECTOR = {
-  engaged: 2,          // corpo a corpo perto do jogador ao mesmo tempo (só 1 golpeia por vez — ver MELEE.tokens)
-  waitRadius: 5.6,     // anel de espera dos demais
+  engaged: 3,          // corpo a corpo perto do jogador ao mesmo tempo (até 2 golpeiam juntos — ver MELEE.tokens)
+  waitRadius: 4.6,     // anel de espera dos demais
   rotateAfter: 7,      // s engajado antes de dar a vez para quem está esperando
-  gangChance: 0.2,     // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
+  gangChance: 0.35,    // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
   gangDur: 2.2,        // s de janela do ataque em conjunto
-  gangCooldown: 6,     // s mínimo entre ataques em conjunto
+  gangCooldown: 4,     // s mínimo entre ataques em conjunto
   flank: 0.7,          // rad: os dois engajados se posicionam assim para cada lado
   separation: 1.35,    // m: inimigos se afastam uns dos outros (sem empilhar)
   bursts: 2,           // atiradores disparando ao mesmo tempo
@@ -800,6 +800,18 @@ export class Enemies {
   }
 
   _animateDeath(e, dt) {
+    if (e.fling) { // morto pelo golpe: o corpo voa na direção do golpe e quica no chão
+      const f = e.fling, p = e.body.pos;
+      f.vy -= CFG.gravity * dt;
+      const nx = p.x + f.vx * dt, nz = p.z + f.vz * dt;
+      if (this.G.colliders.segmentBlocked(p.x, p.y + 0.8, p.z, nx, p.y + 0.8, nz)) { f.vx *= -0.25; f.vz *= -0.25; } // bateu na parede
+      else { p.x = nx; p.z = nz; }
+      p.y += f.vy * dt;
+      if (p.y <= f.y0) { p.y = f.y0; if (f.vy < -3) f.vy *= -0.3; else f.vy = 0; f.vx *= 0.6; f.vz *= 0.6; }
+      if (p.y === f.y0 && Math.abs(f.vx) + Math.abs(f.vz) < 0.3) e.fling = null;
+      if (e.deathT < 0.6) e.mesh.rotation.y += (f.vx * 0.3 + f.vz * 0.2) * dt * 3; // gira no ar
+      e.mesh.position.copy(p);
+    }
     if (e.flung) { // caiu da torre derrubada
       const f = e.flung, gy = (e.isl ? e.isl.set.y : 0) + 0.6;
       f.vy -= 9.8 * dt; e.body.pos.x += f.vx * dt; e.body.pos.z += f.vz * dt; e.body.pos.y += f.vy * dt;
@@ -1028,11 +1040,7 @@ export class Enemies {
     const dx = playerX - e.local.x, dz = playerZ - e.local.z, distance = Math.hypot(dx, dz);
     let moved = 0;
     const mres = G.melee && !e.def.ranged ? G.melee.enemyTick(e, dt, Math.hypot(pp.x - p.x, pp.z - p.z)) : null; // aviso/golpe/guarda
-    if (e.knock && !mres) { // atiradores não passam pelo corpo a corpo: o empurrão é aplicado aqui
-      p.x += e.knock.x * dt; p.z += e.knock.z * dt;
-      const kk = Math.exp(-7 * dt); e.knock.x *= kk; e.knock.z *= kk;
-      if (Math.abs(e.knock.x) + Math.abs(e.knock.z) < 0.05) e.knock = null;
-    }
+    if (!mres && G.melee) G.melee.applyKnock(e, dt); // atiradores não passam pelo corpo a corpo: o empurrão é aplicado aqui
     if (e.knock) [e.local.x, e.local.z] = boat.toLocal(p.x, p.z);
     // no convés também revezam: quem não está engajado espera mais afastado
     const stopAt = e.def.ranged ? Math.min(3.4, Math.max(2.2, boat.set.radius * 0.8)) : e.engaged === false ? Math.min(3.6, Math.max(2.4, boat.set.radius * 0.9)) : e.def.range * 0.7;
@@ -1097,6 +1105,12 @@ export class Enemies {
     e.mesh.rotation.set(0, e.yaw, 0);
     sfx.splash(p, true);
     if (G.vfx) G.vfx.dust({ x: p.x, y: p.y + 0.9, z: p.z }, 6, 0xdff4ff, 3);
+    if (e.flyT > 0 && G.melee) { // arremessado para fora da jangada
+      G.melee.say(p, 'AO MAR!', '#7fd8ff', true);
+      if (e.flyBy === 'L') { G.melee.gainFury(10); G.melee.addStyle('sea'); }
+      this.damage(e, 8, e.flyBy || 'L');
+    }
+    e.flyT = 0;
   }
   _updateSwim(e, dt) {
     const G = this.G, boat = G.boat, p = e.body.pos;
@@ -1316,6 +1330,7 @@ export class Enemies {
       // corpo a corpo: aviso -> golpe -> recuperação, guarda, atordoamento (sistema Melee)
       let mres = null;
       if (!e.def.ranged && dist < 7 && G.melee && Math.abs(pp.y - p.y) < 4.5) mres = G.melee.enemyTick(e, dt, dist); // só no mesmo andar
+      else if (G.melee && (e.knock || e.flyT > 0)) G.melee.applyKnock(e, dt); // atirador chutado/arremessado
       if (e.state === 'chase' && e.goal && e.los === false && thinkNow) e.goal = this.route(e, pp.x, pp.z);
       if (e.skillHold > 0) e.skillHold -= dt; else e.skillPose = null;
       if ((mres && mres.hold) || e.post || e.skillHold > 0) { mx = 0; mz = 0; } // usando habilidade: parado

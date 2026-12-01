@@ -109,6 +109,7 @@ export class Survival {
     }
     if (this.G.player.downed) { this.bleed -= n * 0.15; return; } // apanhar caído encurta o tempo
     this.vida -= n;
+    if (this.G.melee) this.G.melee.onPlayerHurt(n); // apanhou: o estilo do combate despenca
     if (n >= 3) sfx.hurt();
     if (this.G.viewmodel) this.G.viewmodel.onHurt(n);
     this.G.player.onHurt(n);

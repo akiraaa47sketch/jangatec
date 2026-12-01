@@ -190,9 +190,12 @@ export class TouchControls {
         inp.mouse.left = inp.mouse.leftPressed = true;
       }, () => { inp.mouse.left = false; });
       else if (act === 'aim') press(el, () => {
+        // arma branca: DEFENDER é segurar (toque rápido = tentativa de parry); arma de fogo: liga/desliga a mira
+        const w = G.combat.weapon;
+        if (w && w.melee) { this.blockHold = true; inp.mouse.right = true; inp.mouse.rightPressed = true; el.classList.add('lock'); return; }
         inp.mouse.right = !inp.mouse.right; if (inp.mouse.right) inp.mouse.rightPressed = true;
         el.classList.toggle('lock', inp.mouse.right);
-      });
+      }, () => { if (this.blockHold) { this.blockHold = false; inp.mouse.right = false; el.classList.remove('lock'); } });
       else if (['dodge', 'jump', 'use', 'reload', 'kick'].includes(act)) press(el, ...holdAct({ use: 'interact' }[act] || act));
       else if (act === 'crouch') press(el, () => { // agachar: toque liga/desliga (segurar a tela toda é ruim)
         this.crouchOn = !this.crouchOn; el.classList.toggle('lock', this.crouchOn);
@@ -249,7 +252,13 @@ export class TouchControls {
     $('tSail').classList.toggle('show', !build && !edit && !!(cur && cur.mast && G.startup.departed));
     $('tUnweld').classList.toggle('show', !build && !edit && !!(cur && cur.remove));
     const vis = (act, on) => { const el = this.root.querySelector(`[data-act="${act}"]`); if (el) el.classList.toggle('off', !on); };
-    vis('aim', !!w); vis('reload', !!(w && w.ammo)); vis('kick', !!(w && w.melee));
+    // arma branca com a fúria cheia: o botão de recarga vira FÚRIA (manda a mesma tecla)
+    const furyReady = !!(w && w.melee && G.melee && G.melee.fury >= 100 && G.melee.furyT <= 0);
+    vis('aim', !!w); vis('reload', !!(w && w.ammo) || furyReady); vis('kick', !!(w && w.melee));
+    const rl = this.root.querySelector('[data-act="reload"]');
+    rl.classList.toggle('fury', furyReady);
+    const rlb = furyReady ? 'FÚRIA' : 'Recarga';
+    if (rl.lastChild.textContent !== rlb) rl.lastChild.textContent = rlb;
     vis('mic', !!(G.voice && G.voice.on && G.voice.settings.mic));
     const use = this.root.querySelector('[data-act="use"]');
     use.classList.toggle('pulse', !!cur);
