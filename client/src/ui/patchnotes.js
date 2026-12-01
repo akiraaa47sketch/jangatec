@@ -5,6 +5,17 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.45', versao: 'v0.45', data: '01/12/2026', titulo: 'Inimigos que leem você',
+    destaques: [
+      { tag: 'Combate', titulo: 'Spam não funciona mais', texto: 'Piratas, duelistas e chefes **aparam** seus golpes leves — e muito mais se você repete o mesmo golpe no mesmo ritmo. Aparado, você **cambaleia** e ele devolve na hora (dá para defender ou esquivar se reagir rápido). Golpe pesado, chute e riposta não dá para aparar; variar o ritmo e os golpes direcionais ajuda.' },
+      { tag: 'Combate', titulo: 'Eles leem seus hábitos', texto: '**Defendeu cedo demais?** Ele troca o golpe no meio por um **chute** ou um **imbloqueável** ("FINTA"). **Esquivou cedo?** Ele **segura o golpe** até a esquiva acabar ("LEU A ESQUIVA"). **Carregando o pesado colado nele?** Ele interrompe. **Errou o golpe no vento?** Leva o troco sem esperar a vez. E os habilidosos recuam um passo depois de atacar.' },
+      { tag: 'HUD', titulo: 'Ataque pelas costas', texto: '**Setas na borda da tela** mostram inimigos fora da vista armando um golpe em você (vermelha = golpe, amarela = pesado, azul = chute, **branca = defenda agora**). Ataques em dupla ficaram mais frequentes.' },
+    ],
+    secoes: [
+      { icone: '🎓', nome: 'Quem é mais esperto', itens: ['Duelista e Faísca leem tudo; piratas, escafandrista e Soldador quase tudo; brutamontes e mutantes quase nada.', 'Dano dos inimigos não mudou — o que mudou é como eles lutam.'] },
+    ],
+  },
+  {
     id: '0.44', versao: 'v0.44', data: '30/11/2026', titulo: 'Mouse preso no jogo e braços lisos',
     destaques: [
       { tag: 'PC', titulo: 'O mouse não escapa mais', texto: 'Quando o navegador soltava o mouse (Esc, Alt+Tab, fechar um menu pelo teclado), o jogo ficava num modo em que o **cursor andava solto no meio da tela e saía da janela**. Agora aparece **"Clique para voltar ao jogo"** e o clique prende o mouse de novo (esse clique não ataca). Também ignora os "pulos" gigantes de câmera que alguns navegadores mandam ao prender/soltar o mouse, e usa o movimento cru do mouse (sem aceleração) quando o navegador deixa.' },

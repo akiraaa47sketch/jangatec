@@ -69,8 +69,8 @@ export const COMBAT_DIRECTOR = {
   engaged: 2,          // corpo a corpo perto do jogador ao mesmo tempo (só 1 golpeia por vez — ver MELEE.tokens)
   waitRadius: 5.6,     // anel de espera dos demais
   rotateAfter: 7,      // s engajado antes de dar a vez para quem está esperando
-  gangChance: 0.12,    // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
-  gangDur: 1.8,        // s de janela do ataque em conjunto
+  gangChance: 0.2,     // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
+  gangDur: 2.2,        // s de janela do ataque em conjunto
   gangCooldown: 6,     // s mínimo entre ataques em conjunto
   flank: 0.7,          // rad: os dois engajados se posicionam assim para cada lado
   separation: 1.35,    // m: inimigos se afastam uns dos outros (sem empilhar)
