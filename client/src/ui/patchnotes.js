@@ -8,7 +8,7 @@ export const PATCH_NOTES = [
     id: '0.48', versao: 'v0.48', data: '01/12/2026', titulo: 'Engatilhar e mirar de verdade',
     destaques: [
       { tag: 'Armas', titulo: 'Revólver engatilha', texto: 'A cada tiro o **cão cai** e o personagem **puxa o cão de volta com o polegar** para engatilhar — o **tambor gira junto**, uma câmara por vez, como num revólver de verdade.' },
-      { tag: 'Animação', titulo: 'Pulso firme na guarda', texto: 'Em 1ª pessoa o braço sai da luva como um **antebraço reto** e faz a curva no **cotovelo**, não mais logo depois da mão. Acabou o pulso quebrado na **guarda (Defender)** do martelo e das armas brancas, na mão da **escopeta** e na mão de apoio das armas longas.' },
+      { tag: 'Animação', titulo: 'Pulso firme na guarda', texto: 'Em 1ª pessoa o braço sai da luva como um **antebraço reto** e faz a curva no **cotovelo**, não mais logo depois da mão. Acabou o pulso quebrado na **guarda (Defender)** do martelo e das armas brancas, na mão da **escopeta** e na mão de apoio das armas longas. A mão de apoio agora segura **por baixo do guarda-mão**, com o braço descendo direto para o ombro — acabou o braço quilométrico em arco.' },
       { tag: 'Animação', titulo: 'Mira em 3ª pessoa', texto: 'Ao mirar (ou logo depois de atirar) a pílula **traz a arma até a frente do rosto**, com a mira na **linha do olho** e a outra mão apoiando: pistola e revólver de braços esticados, rifle e escopeta encostados no ombro.' },
     ],
     secoes: [],

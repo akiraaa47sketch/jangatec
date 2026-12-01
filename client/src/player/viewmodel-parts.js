@@ -318,6 +318,10 @@ export function buildArm() {
 }
 
 // ---------- armas ----------
+// Mão de apoio das armas longas: palma para cima por BAIXO do guarda-mão, antebraço descendo para
+// trás em direção ao ombro (antes ia reto para a esquerda e o braço fazia um arco enorme na tela).
+// = mão de lado girada 50° em volta do cano e 25° na diagonal (dedos cruzando o guarda-mão).
+const GRIP_L_UNDER = [1.23, -0.6219, -2.1176];
 function muzzleFlash() {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({
@@ -786,7 +790,7 @@ const proceduralEscopeta = () => {
     eject: new THREE.Vector3(0.026, 0.03, -0.02),
     hold: { p: [0.15, -0.12, -0.46], r: [0.03, 0.09, 0] },
     gripR: { p: [0, -0.075, 0.07], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.005, -0.3], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.005, -0.3], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0.0, -0.045, -0.06],
     parts: { pump },
   };
@@ -809,7 +813,7 @@ SPECS.escopeta = () => {
     hold: { p: [0.135, -0.135, -0.3], r: [0.04, 0.07, 0] }, // coronha junto ao ombro (fora da tela), punho perto do corpo
     // coronha reta: a mão fecha em volta do pescoço inclinado (gira para acompanhar a inclinação)
     gripR: { p: [0, -0.014, 0.06], r: [-0.75, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, 0.016, -0.31], r: [0, -1.5708, 3.1416], c: 0.85, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, 0.016, -0.31], r: GRIP_L_UNDER, c: 0.85, th: [0.3, -0.3, 0.2] },
     magPoint: [0.0, -0.01, -0.12],
     parts: { pump },
   };
@@ -846,7 +850,7 @@ SPECS.rifle = () => {
     hold: { p: [0.14, -0.14, -0.33], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     // mão de apoio no começo do guarda-mão (mais à frente o braço esticava até o meio da tela)
-    gripL: { p: [0, -0.002, -0.23], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.002, -0.23], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.1, -0.12],
     parts: { mag, bolt },
   };
@@ -892,7 +896,7 @@ SPECS.minigun = () => {
     eject: new THREE.Vector3(0.06, 0.03, -0.08),
     hold: { p: [0.2, -0.19, -0.62], r: [0.02, 0.05, 0] },
     gripR: { p: [0, -0.08, 0.06], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.06, -0.24], r: [0, -1.5708, 3.1416], c: 0.85, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.06, -0.24], r: GRIP_L_UNDER, c: 0.85, th: [0.3, -0.3, 0.2] },
     magPoint: [-0.115, -0.03, -0.06],
     parts: { spin },
   };
@@ -912,7 +916,7 @@ SPECS.rifle_precisao = () => {
     boltAction: true,
     hold: { p: [0.15, -0.18, -0.38], r: [0.04, 0.06, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.03, -0.34], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.03, -0.34], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.05, -0.06],
     parts: { mag, bolt },
   };
@@ -951,7 +955,7 @@ const proceduralSniper = () => {
     boltAction: true,
     hold: { p: [0.14, -0.14, -0.37], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.002, -0.42], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.002, -0.42], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.08, -0.06],
     parts: { mag, bolt },
   };
