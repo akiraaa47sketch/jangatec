@@ -1189,7 +1189,7 @@ export class Enemies {
       const T = e.tgt || this.localT, pp = T.pos || this.G.player.body.pos;
       const d = Math.hypot(pp.x - e.body.pos.x, pp.z - e.body.pos.z);
       if (!melee || !fighting || d > 14) { e.engaged = undefined; e.engageT = 0; continue; }
-      const busy = e.m && (e.m.token || e.m.state === 'windup' || e.m.state === 'strike' || e.m.state === 'guard');
+      const busy = e.m && (e.m.token || e.m.state === 'windup' || e.m.state === 'strike' || e.m.state === 'guard' || e.m.state === 'engarde');
       if (e.restT > 0) e.restT -= dt;
       e.engageScore = busy ? -100 : d - (e.engaged ? 1.5 : 0) + (e.engaged && e.engageT > D.rotateAfter ? 6 : 0) + (e.restT > 0 ? 6 : 0);
       if (!pools.has(T.key)) pools.set(T.key, []);

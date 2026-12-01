@@ -606,6 +606,19 @@ body.touch #fps { left: auto; right: calc(14px + env(safe-area-inset-right)); to
 @keyframes rankUp { from { transform: scale(1.8); filter: brightness(2); } to { transform: scale(1); } }
 @keyframes rankS { from { text-shadow: 0 2px 0 #1a0a05, 0 0 10px rgba(255, 70, 40, 0.6); } to { text-shadow: 0 2px 0 #1a0a05, 0 0 22px rgba(255, 90, 40, 1); } }
 @keyframes furyReady { from { box-shadow: 0 0 4px #ff6a2a; } to { box-shadow: 0 0 16px #ffb347; } }
+#styleHud .pi { font: 800 9px var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: #a89a86; font-style: normal; margin-top: 2px; }
+#styleHud .pi.ok { color: #ffd090; }
+/* ritmo: o anel da mira pisca quando abre a janela do próximo golpe */
+#crosshair.beat { animation: beatPulse 0.24s ease-out; }
+@keyframes beatPulse { 0% { box-shadow: 0 0 0 7px rgba(255, 216, 106, 0.95), 0 0 16px #ffd86a; } 100% { box-shadow: 0 0 0 0 rgba(255, 216, 106, 0), 0 0 0 transparent; } }
+/* cena de cinema (finalização): barras pretas e o HUD some */
+#cineBars { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+#cineBars::before, #cineBars::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 0.22s ease-out; }
+#cineBars::before { top: 0; }
+#cineBars::after { bottom: 0; }
+body.cine #cineBars::before, body.cine #cineBars::after { height: 11vh; }
+body.cine #hud > *:not(#dmgNums) { opacity: 0 !important; transition: opacity 0.15s; }
+body.cine #touch { opacity: 0.12; transition: opacity 0.15s; }
 /* fúria ativa: borda vermelha pulsando (camada própria, não apaga os avisos de dano) */
 #furyFx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 11vmin 2vmin rgba(255, 60, 20, 0.5); }
 body.fury #furyFx { opacity: 1; animation: furyBeat 0.8s ease-in-out infinite; }

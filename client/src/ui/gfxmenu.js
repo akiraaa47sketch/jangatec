@@ -20,7 +20,7 @@ export class GfxMenu {
     bind('gWater', 'water', String); bind('gPixel', 'pixelCap'); bind('gBloom', 'bloom', Boolean); bind('gGrade', 'grade', Boolean);
     bind('gFps', 'showFps', Boolean); bind('gAutoRes', 'autoRes', Boolean);
     bind('gReflect', 'reflect', String); bind('gWetRaft', 'wetRaft', Boolean);
-    bind('gDof', 'dof', String); bind('gMotion', 'motion', Boolean); bind('gBob', 'bob', Boolean);
+    bind('gDof', 'dof', String); bind('gMotion', 'motion', Boolean); bind('gBob', 'bob', Boolean); bind('gCine', 'cine', Boolean);
     bind('gWet', 'wet', Boolean); bind('gLowHp', 'lowHp', Boolean); bind('gGrain', 'grain', Boolean);
     $('gShake').oninput = (e) => { gfx.set('shake', Number(e.target.value) / 100); this.sync(); };
     $('gScale').oninput = (e) => { gfx.set('scale', Number(e.target.value) / 100); this.sync(); };
@@ -50,7 +50,7 @@ export class GfxMenu {
     $('gMsaa').value = String(s.msaa); $('gView').value = String(s.view); $('gWater').value = s.water; $('gPixel').value = String(s.pixelCap);
     $('gReflect').value = s.reflect; $('gWetRaft').checked = s.wetRaft !== false;
     $('gBloom').checked = s.bloom; $('gGrade').checked = s.grade; $('gFps').checked = s.showFps; $('gAutoRes').checked = s.autoRes !== false;
-    $('gDof').value = s.dof; $('gMotion').checked = s.motion; $('gBob').checked = s.bob;
+    $('gDof').value = s.dof; $('gMotion').checked = s.motion; $('gBob').checked = s.bob; $('gCine').checked = s.cine !== false;
     $('gWet').checked = s.wet; $('gLowHp').checked = s.lowHp; $('gGrain').checked = s.grain;
     $('gShake').value = Math.round(s.shake * 100); $('gShakeVal').textContent = s.shake > 0 ? `${Math.round(s.shake * 100)}%` : 'desligado';
     $('gFsr').value = fsrModeOf(s.scale);

@@ -317,6 +317,29 @@ export function buildArm() {
   return { root, solve, setHose(r) { hose = r || 0; } };
 }
 
+// Pistola de PEDERNEIRA (mão esquerda no corpo a corpo): cano longo de ferro, fuste e coronha de madeira
+// curvada com bico de latão e o fecho de pederneira do lado. Mesma convenção das armas: cano para -Z.
+// grip = pegada da mão ESQUERDA (espelhada da pistola da direita).
+export function buildFlintlock() {
+  const g = new THREE.Group();
+  add(g,
+    cylZ(0.0105, 0.0125, 0.27, MAT.iron, 0, 0, -0.125, 12),   // cano
+    cylZ(0.015, 0.015, 0.014, MAT.brass, 0, 0, -0.258, 12),   // boca de latão
+    cylZ(0.0145, 0.0145, 0.012, MAT.brass, 0, 0, -0.13, 12),  // abraçadeira
+    box(0.026, 0.024, 0.2, MAT.woodDark, 0, -0.016, -0.085),   // fuste sob o cano
+    box(0.006, 0.022, 0.055, MAT.iron, 0.015, 0.002, 0.025),   // fecho
+  );
+  const grip = box(0.028, 0.105, 0.036, MAT.woodDark, 0, -0.068, 0.07); grip.rotation.x = -0.42; g.add(grip); // coronha inclinada para trás
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), MAT.brass); cap.position.set(0, -0.116, 0.093); cap.scale.set(1, 0.8, 1.2); g.add(cap);
+  const cock = box(0.006, 0.03, 0.01, MAT.iron, 0.016, 0.022, 0.045); cock.rotation.x = -0.5; g.add(cock); // cão
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 14, Math.PI * 1.2), MAT.brass);
+  guard.rotation.set(0, Math.PI / 2, Math.PI * 0.9); guard.position.set(0, -0.032, 0.035); g.add(guard);
+  const flash = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc860, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  flash.rotation.x = -Math.PI / 2; flash.position.z = -0.35; flash.visible = false; g.add(flash);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  return { group: g, flash, grip: { p: [0, -0.075, 0.075], r: [0, 0, 1.55], c: 0.9, idx: 0.35, th: [-0.35, -0.2, 0.2] } };
+}
+
 // ---------- armas ----------
 // Mão de apoio das armas longas: palma para cima por BAIXO do guarda-mão, antebraço descendo para
 // trás em direção ao ombro (antes ia reto para a esquerda e o braço fazia um arco enorme na tela).
