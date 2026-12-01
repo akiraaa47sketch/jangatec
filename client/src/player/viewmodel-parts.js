@@ -220,8 +220,23 @@ export function buildArm() {
     }
     return (s1 + sb * 0.5) / tot; // posição (0..1) do cotovelo ao longo do braço
   }
-  function deform(S, E, W, pole) {
-    const uE = centerline(S, E, W);
+  function deform(S, E, W, pole) { skin(centerline(S, E, W), pole); }
+  // Mangueira (braço de desenho): curva cúbica do ombro até DENTRO da luva, chegando na direção do
+  // antebraço da mão (back) — a luva sempre continua a linha do braço, sem "pulso quebrado"; o
+  // cotovelo do IK só diz para que lado o braço faz a barriga.
+  function hoseLine(S, E, W, back) {
+    // alça do pulso: longa quando a mão já aponta para o cotovelo, curta quando aponta para outro lado
+    // (aí a mangueira faz uma curva redonda logo depois da luva, em vez de um arco enorme na tela)
+    const al = _pt.subVectors(E, W).normalize().dot(back);
+    _a.copy(S).lerp(E, 0.55);
+    _b.copy(W).addScaledVector(back, 0.05 + 0.11 * Math.max(0, al));
+    _t.copy(W).addScaledVector(back, -0.02);
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const u = i / ARM_LEN, m = 1 - u;
+      C[i].copy(S).multiplyScalar(m * m * m).addScaledVector(_a, 3 * m * m * u).addScaledVector(_b, 3 * m * u * u).addScaledVector(_t, u * u * u);
+    }
+  }
+  function skin(uE, pole) {
     // referencial inicial: normal apontando para o lado do cotovelo (pole), depois transportado
     _t.subVectors(C[1], C[0]).normalize();
     _n.copy(pole).addScaledVector(_t, -pole.dot(_t));
@@ -261,6 +276,7 @@ export function buildArm() {
     if (_pp.lengthSq() < 1e-6) _pp.set(0, -1, 0);
     _pp.normalize();
     _e.copy(S).addScaledVector(_dir, x).addScaledVector(_pp, h);
+    if (hose && back) { hoseLine(S, _e, W, back); skin(0.5, _pp); return; }
     if (back) {
       _d.subVectors(_e, W).normalize();
       const ang = _d.angleTo(back);
@@ -585,8 +601,8 @@ const proceduralRevolver = () => {
   add(g, box(0.014, 0.012, 0.2, MAT.black, 0, 0.066, -0.15));
   add(g, box(0.008, 0.014, 0.01, MAT.black, 0, 0.075, -0.235)); // massa de mira
   add(g, box(0.014, 0.014, 0.02, MAT.black, 0, 0.073, 0.052));  // alça
-  const hammer = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.075, 0.07); hammer.rotation.x = -0.5;
-  add(g, hammer);
+  const hammer = new THREE.Group(); hammer.position.set(0, 0.06, 0.065); g.add(hammer);
+  const hb = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.015, 0.005); hb.rotation.x = -0.5; hammer.add(hb);
   const rdY = redDot(g, 0.074, 0.005);
   const muzzle = new THREE.Vector3(0, 0.046, -0.255);
   return {
@@ -595,9 +611,40 @@ const proceduralRevolver = () => {
     gripR: { p: [0, -0.08, 0.085], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.085], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, -0.02],
-    parts: { crane: cyl.crane, cyl },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
+
+// Cão do revólver: no GLB ele faz parte da malha do corpo. Separa os triângulos da região do cão
+// (caixa no espaço da arma) numa malha própria que gira num pino; o corpo fica com o resto. As
+// geometrias novas reaproveitam os mesmos atributos (só o índice muda) e ficam em cache.
+const HAMMER = { box: [-0.012, 0.012, -0.016, 0.015, 0.05, 0.09], pivot: [0, -0.022, 0.044] };
+const hammerCache = new WeakMap();
+function splitHammer(corpo) {
+  const src = corpo.geometry;
+  let c = hammerCache.get(src);
+  if (!c) {
+    corpo.updateMatrix();
+    const pos = src.attributes.position, idx = src.index.array, v = new THREE.Vector3(), b = HAMMER.box;
+    const inBox = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(corpo.matrix);
+      inBox[i] = v.x > b[0] && v.x < b[1] && v.y > b[2] && v.y < b[3] && v.z > b[4] && v.z < b[5] ? 1 : 0;
+    }
+    const ham = [], rest = [];
+    for (let t = 0; t < idx.length; t += 3) (inBox[idx[t]] && inBox[idx[t + 1]] && inBox[idx[t + 2]] ? ham : rest).push(idx[t], idx[t + 1], idx[t + 2]);
+    const mk = (list) => { const g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(list); g.boundingSphere = src.boundingSphere; g.boundingBox = src.boundingBox; return g; };
+    c = { ham: mk(ham), rest: mk(rest), n: ham.length / 3 };
+    hammerCache.set(src, c);
+  }
+  if (!c.n) return null;
+  corpo.geometry = c.rest;
+  const pivot = new THREE.Group(); pivot.position.fromArray(HAMMER.pivot);
+  const mesh = new THREE.Mesh(c.ham, corpo.material);
+  mesh.position.copy(corpo.position).sub(pivot.position); mesh.quaternion.copy(corpo.quaternion); mesh.scale.copy(corpo.scale);
+  pivot.add(mesh); corpo.parent.add(pivot);
+  return pivot; // rotation.x: 0 = engatilhado (como no modelo), negativo = caído para a frente
+}
 
 // Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é o modelado acima
 // (buildCylinder): abre para a esquerda no braço, gira e ejeta os estojos.
@@ -610,6 +657,7 @@ SPECS.revolver = () => {
   // escondido e no lugar entra o tambor modelado, encaixado na janela da armação
   if (m.parts.tambor) m.parts.tambor.visible = false;
   const cyl = buildCylinder(g, { center: [-0.0006, -0.016, 0.0106], R: 0.0335, L: 0.041 });
+  const hammer = m.parts.corpo ? splitHammer(m.parts.corpo) : null;
   const rdY = redDot(g, 0.028, -0.005); // sobre a ponte do armação, logo à frente do cão
   const muzzle = new THREE.Vector3(0, 0.046, -0.215);
   return {
@@ -618,7 +666,7 @@ SPECS.revolver = () => {
     gripR: { p: [0, -0.08, 0.09], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.09], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, 0.0],
-    parts: { crane: cyl.crane, cyl },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
 
@@ -773,9 +821,10 @@ SPECS.rifle = () => {
   return {
     group: g, type: 'long', reload: 'mag', muzzle, sightY: rdY, adsDist: 0.1, adsFov: 58, flash: 1.3,
     eject: new THREE.Vector3(0.03, 0.045, -0.06),
-    hold: { p: [0.14, -0.14, -0.37], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
+    hold: { p: [0.14, -0.14, -0.33], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.002, -0.34], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    // mão de apoio no começo do guarda-mão (mais à frente o braço esticava até o meio da tela)
+    gripL: { p: [0, -0.002, -0.23], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.1, -0.12],
     parts: { mag, bolt },
   };
