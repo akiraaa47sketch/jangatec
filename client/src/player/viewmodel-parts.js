@@ -463,6 +463,111 @@ SPECS.sabre = () => {
 };
 
 // ----- armas de fogo -----
+// ----- tambor de revólver -----
+// Tambor modelado de verdade: 6 câmaras furadas, estrias entre elas, estrela extratora atrás,
+// vareta do extrator na frente e o braço (guindaste) que o faz sair para a ESQUERDA da arma.
+// Hierarquia (eixo do tambor = Z da arma, como o cano):
+//   crane (pivô do braço; rotation.z abre) → spin (centro do tambor; rotation.z gira as câmaras)
+//     → corpo + star (estrela; position.z empurra para trás) → cartuchos de cada câmara + vareta
+// Câmara k fica no ângulo 90° + k·60° (k = 0 em cima, embaixo do cão quando spin.rotation.z = 0).
+const RMAT = {
+  steel: metalMat(0x4a5058, 0.36, 0.78),
+  star: std(0x7d8389, 0.3, 0.85),
+  brass: std(0xc89a4e, 0.32, 0.85),
+  brassSpent: std(0x8a6732, 0.55, 0.7),
+  primer: std(0xd2b98a, 0.3, 0.8),
+  lead: std(0x7a7d80, 0.45, 0.45),
+  loader: std(0x1d1f22, 0.45, 0.4),
+};
+export const ROUND = { r: 0.0057, rim: 0.0068, rimT: 0.0013, len: 0.031, nose: 0.011 };
+// Cartucho .38: origem na face de trás do aro, corpo indo para -Z. Deflagrado = estojo vazio e escuro.
+export function buildRevolverRound(spent = false) {
+  const g = new THREE.Group(), { r, rim, rimT, len, nose } = ROUND, brass = spent ? RMAT.brassSpent : RMAT.brass;
+  add(g, cylZ(rim, rim, rimT, brass, 0, 0, -rimT / 2, 18));                 // aro
+  add(g, cylZ(r, r, len - rimT, brass, 0, 0, -rimT - (len - rimT) / 2, 18)); // estojo
+  const pr = cylZ(0.0021, 0.0021, 0.0006, spent ? RMAT.brassSpent : RMAT.primer, 0, 0, 0.0002, 12); add(g, pr); // espoleta
+  if (spent) { // boca aberta (estojo vazio) e marca do percussor
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(r * 0.82, 16), RMAT.loader); mouth.rotation.y = Math.PI; mouth.position.z = -len - 0.0002; add(g, mouth);
+    const dent = new THREE.Mesh(new THREE.CircleGeometry(0.0008, 8), RMAT.loader); dent.position.z = 0.0006; add(g, dent);
+  } else { // ponta de chumbo arredondada
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(r * 0.96, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), RMAT.lead);
+    tip.rotation.x = -Math.PI / 2; tip.scale.set(1, nose / r, 1); tip.position.z = -len; add(g, tip);
+  }
+  return g;
+}
+const CYL = { ring: 0.0205, hole: 0.0063 };
+const chamberAngle = (k) => Math.PI / 2 + k * Math.PI / 3;
+// Speedloader: disco preto com os 6 cartuchos presos pelo aro e o botão de girar atrás.
+// Origem no plano dos aros (= face de trás do tambor quando encaixado), cartuchos para -Z.
+export function buildSpeedloader() {
+  const g = new THREE.Group(), rounds = [];
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0285, 0.0275, 0.011, 24), RMAT.loader);
+  body.rotation.x = Math.PI / 2; body.position.z = 0.0058; g.add(body);
+  for (let k = 0; k < 6; k++) { // aros encaixados nos recortes do disco
+    const a = chamberAngle(k), rd = buildRevolverRound(false);
+    rd.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, 0); g.add(rd); rounds.push(rd);
+  }
+  add(g, cylZ(0.0085, 0.0085, 0.012, RMAT.star, 0, 0, 0.017, 14)); // botão
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(g, box(0.0016, 0.0016, 0.011, RMAT.loader, Math.cos(a) * 0.0086, Math.sin(a) * 0.0086, 0.017)); } // serrilha
+  return { group: g, rounds };
+}
+// center = centro do tambor (espaço da arma); pivot = deslocamento do eixo do braço em relação ao centro.
+function buildCylinder(parent, { center, R, L, pivot = [0.004, -0.038], open = 1.45 }) {
+  const crane = new THREE.Group(), spin = new THREE.Group(), star = new THREE.Group();
+  crane.position.set(center[0] + pivot[0], center[1] + pivot[1], center[2]);
+  spin.position.set(-pivot[0], -pivot[1], 0);
+  crane.add(spin); spin.add(star); parent.add(crane);
+  // contorno externo com 6 estrias côncavas entre as câmaras
+  const N = 192, fr = 0.0056, fd = R + 0.0016, shape = new THREE.Shape();
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * Math.PI * 2;
+    let r = R;
+    for (let k = 0; k < 6; k++) {
+      let da = a - (chamberAngle(k) + Math.PI / 6); da = Math.atan2(Math.sin(da), Math.cos(da));
+      const s = fd * Math.sin(da), disc = fr * fr - s * s;
+      if (disc > 0 && Math.cos(da) > 0) r = Math.min(r, fd * Math.cos(da) - Math.sqrt(disc));
+    }
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+  }
+  for (let k = 0; k < 6; k++) { const a = chamberAngle(k), h = new THREE.Path(); h.absarc(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, CYL.hole, 0, Math.PI * 2, true); shape.holes.push(h); }
+  const ch = new THREE.Path(); ch.absarc(0, 0, 0.0042, 0, Math.PI * 2, true); shape.holes.push(ch);
+  const bev = 0.0012, geo = new THREE.ExtrudeGeometry(shape, { depth: L - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 20 });
+  geo.translate(0, 0, -L / 2 + bev);
+  spin.add(new THREE.Mesh(geo, RMAT.steel));
+  // anel do batente (traço que o cão risca) + fundo escuro das câmaras (não dá para ver através)
+  const groove = new THREE.Mesh(new THREE.TorusGeometry(R - 0.0004, 0.0007, 6, 48), RMAT.loader); groove.position.z = L * 0.18; spin.add(groove);
+  for (let k = 0; k < 6; k++) {
+    const a = chamberAngle(k), cap = new THREE.Mesh(new THREE.CircleGeometry(CYL.hole, 16), RMAT.loader);
+    cap.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, -L / 2 + 0.006); cap.rotation.y = Math.PI; spin.add(cap);
+    const cap2 = cap.clone(); cap2.rotation.y = 0; cap2.position.z = -L / 2 + 0.0062; spin.add(cap2);
+  }
+  // estrela extratora (fica rente à face de trás; o extrator empurra ela e os estojos para trás)
+  const ss = new THREE.Shape(); ss.absarc(0, 0, CYL.ring + 0.0015, 0, Math.PI * 2, false);
+  for (let k = 0; k < 6; k++) { const a = chamberAngle(k), h = new THREE.Path(); h.absarc(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, ROUND.r + 0.0003, 0, Math.PI * 2, true); ss.holes.push(h); }
+  const sg = new THREE.ExtrudeGeometry(ss, { depth: 0.0018, bevelEnabled: false, curveSegments: 16 }); sg.translate(0, 0, L / 2 - 0.0014);
+  star.add(new THREE.Mesh(sg, RMAT.star));
+  add(star, cylZ(0.0042, 0.0042, L + 0.004, RMAT.star, 0, 0, 0, 12));                 // eixo do extrator
+  const rodLen = 0.05;
+  add(star, cylZ(0.0031, 0.0031, rodLen, RMAT.steel, 0, 0, -L / 2 - rodLen / 2, 12)); // vareta
+  add(star, cylZ(0.0046, 0.0046, 0.009, RMAT.star, 0, 0, -L / 2 - rodLen + 0.004, 14)); // cabeça serrilhada
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(star, box(0.0012, 0.0012, 0.008, RMAT.loader, Math.cos(a) * 0.0046, Math.sin(a) * 0.0046, -L / 2 - rodLen + 0.004)); }
+  // braço do guindaste: do eixo do tambor até o pivô, à frente da face dianteira
+  const armLen = Math.hypot(pivot[0], pivot[1]), arm = box(0.009, armLen + 0.008, 0.005, RMAT.steel, -pivot[0] / 2, -pivot[1] / 2, -L / 2 - 0.0035);
+  arm.rotation.z = Math.atan2(pivot[0], -pivot[1]); crane.add(arm);
+  add(crane, cylZ(0.0058, 0.0058, 0.008, RMAT.steel, -pivot[0], -pivot[1], -L / 2 - 0.004, 16)); // bucha em volta da vareta
+  add(crane, cylZ(0.0042, 0.0042, L * 0.9, RMAT.steel, 0, 0, 0, 12));                 // pino do pivô
+  // cartuchos: um vivo e um deflagrado por câmara (só um aparece, conforme o estado)
+  const chambers = [];
+  for (let k = 0; k < 6; k++) {
+    const a = chamberAngle(k), live = buildRevolverRound(false), spent = buildRevolverRound(true);
+    for (const m of [live, spent]) { m.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, L / 2 + ROUND.rimT); star.add(m); }
+    spent.visible = false;
+    chambers.push({ live, spent, angle: a });
+  }
+  return { crane, spin, star, chambers, open, L, R };
+}
+
 const proceduralRevolver = () => {
   const g = new THREE.Group();
   const frame = profile([
@@ -473,13 +578,7 @@ const proceduralRevolver = () => {
   add(g, frame);
   // placas de madeira da empunhadura
   add(g, profile([[-0.07, -0.015], [-0.11, -0.04], [-0.12, -0.05], [-0.112, -0.135], [-0.058, -0.135], [-0.045, -0.07]], 0.036, MAT.wood));
-  const drum = cylZ(0.034, 0.034, 0.06, MAT.iron, 0, 0.032, -0.02, 6);
-  for (let i = 0; i < 6; i++) { // estrias do tambor
-    const a = i / 6 * Math.PI * 2 + Math.PI / 6, fl = box(0.008, 0.008, 0.05, MAT.black, Math.cos(a) * 0.031, Math.sin(a) * 0.031, 0);
-    fl.rotation.z = a; drum.add(fl);
-  }
-  add(g, drum);
-  add(g, cylZ(0.005, 0.005, 0.13, MAT.steel, 0, 0.018, -0.12, 8)); // vareta do extrator
+  const cyl = buildCylinder(g, { center: [0, 0.03, -0.02], R: 0.033, L: 0.052, pivot: [0.004, -0.036] });
   trigger(g, 0.0, -0.045);
   add(g, cylZ(0.015, 0.015, 0.2, MAT.blued, 0, 0.046, -0.15, 8));
   add(g, box(0.014, 0.012, 0.2, MAT.black, 0, 0.066, -0.15));
@@ -495,22 +594,21 @@ const proceduralRevolver = () => {
     gripR: { p: [0, -0.08, 0.085], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.085], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, -0.02],
-    parts: { drum },
+    parts: { crane: cyl.crane, cyl },
   };
 };
 
-// Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é uma malha separada que
-// gira e sai para o lado na recarga; o pivô (eixo do tambor) vem nos extras do GLB.
+// Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é o modelado acima
+// (buildCylinder): abre para a esquerda no braço, gira e ejeta os estojos.
 SPECS.revolver = () => {
   const m = gunModel('revolver');
   if (!m) return proceduralRevolver();
-  const g = new THREE.Group(), drum = new THREE.Group();
+  const g = new THREE.Group();
   g.add(m.group);
-  const node = m.parts.tambor;
-  if (node) {
-    const pv = new THREE.Vector3().fromArray(node.userData.pivot || [0, 0, 0]);
-    node.parent.add(drum); drum.position.copy(pv); drum.add(node); node.position.sub(pv);
-  }
+  // o tambor do GLB era um bloco deformado (câmaras rasas, enfeites saindo pelos lados): fica
+  // escondido e no lugar entra o tambor modelado, encaixado na janela da armação
+  if (m.parts.tambor) m.parts.tambor.visible = false;
+  const cyl = buildCylinder(g, { center: [-0.0006, -0.016, 0.0106], R: 0.0335, L: 0.041 });
   const rdY = redDot(g, 0.028, -0.005); // sobre a ponte do armação, logo à frente do cão
   const muzzle = new THREE.Vector3(0, 0.046, -0.215);
   return {
@@ -519,7 +617,7 @@ SPECS.revolver = () => {
     gripR: { p: [0, -0.08, 0.09], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.09], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, 0.0],
-    parts: { drum },
+    parts: { crane: cyl.crane, cyl },
   };
 };
 

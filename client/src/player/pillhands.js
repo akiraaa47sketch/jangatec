@@ -172,6 +172,7 @@ function reloadParts(spec, u, on, plan) {
   }
   if (p.slide) p.slide.position.z = on && spec.slideGrab ? (u < 0.74 ? 0 : u < 0.8 ? smooth(ramp(u, 0.74, 0.8)) : 1 - ramp(u, 0.8, 0.815)) * 0.045 : 0;
   if (p.drum) { const o = on && kind === 'revolver' ? smooth(ramp(u, 0.1, 0.2)) - smooth(ramp(u, 0.84, 0.92)) : 0; p.drum.position.x = -0.045 * o; p.drum.rotation.z = o * Math.PI * 3; }
+  if (p.cyl) { const o = on && kind === 'revolver' ? smooth(ramp(u, 0.1, 0.2)) - smooth(ramp(u, 0.84, 0.92)) : 0; p.cyl.crane.rotation.z = o * p.cyl.open; } // tambor abre no braço
   if (p.pump) {
     let b = 0;
     if (on && kind === 'shotgun') {

@@ -5,6 +5,14 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.46', versao: 'v0.46', data: '01/12/2026', titulo: 'Revólver com tambor de verdade',
+    destaques: [
+      { tag: 'Armas', titulo: 'Tambor novo', texto: 'O tambor do revólver foi **modelado de novo**: 6 câmaras furadas, estrias, estrela extratora, vareta e o braço que o faz **abrir para o lado**. Dá para ver **cada bala** (e os estojos vazios) dentro dele, e ele **gira uma câmara** a cada tiro.' },
+      { tag: 'Armas', titulo: 'Bala a bala ou speedloader', texto: 'Faltando **até 3 balas**, o personagem abre o tambor, tira **só os estojos vazios** e coloca **bala por bala** (atirar no meio para a recarga depois da bala da vez). Faltando mais, ele **ejeta tudo** (as balas boas voltam para o bolso), encaixa o **speedloader** e põe as **6 de uma vez**.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.45', versao: 'v0.45', data: '01/12/2026', titulo: 'Inimigos que leem você',
     destaques: [
       { tag: 'Combate', titulo: 'Spam não funciona mais', texto: 'Piratas, duelistas e chefes **aparam** seus golpes leves — e muito mais se você repete o mesmo golpe no mesmo ritmo. Aparado, você **cambaleia** e ele devolve na hora (dá para defender ou esquivar se reagir rápido). Golpe pesado, chute e riposta não dá para aparar; variar o ritmo e os golpes direcionais ajuda.' },

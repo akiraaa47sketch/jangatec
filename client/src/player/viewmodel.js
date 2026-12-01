@@ -10,9 +10,10 @@ import * as THREE from '../three.js';
 import { cam as camSet } from '../core/camsettings.js';
 import { clamp, lerp } from '../core/util.js';
 import { CFG } from '../config.js';
-import { SHELL } from '../systems/combat.js';
+import { SHELL, REV } from '../systems/combat.js';
 import {
   MAT, buildHand, buildArm, buildWeapon, buildBandage, buildMedkit, buildShell, buildCartridgeCase, setGloveColor,
+  buildRevolverRound, buildSpeedloader, ROUND,
 } from './viewmodel-parts.js';
 import { SwingTrail } from '../core/trail.js';
 
@@ -143,6 +144,58 @@ const SHELL_IN_HAND = V(0.004, -0.03, -0.118); // na ponta dos dedos: metade do 
 // carregar fica embaixo da culatra. A mão vai por baixo, de palma para cima, e empurra para a frente.
 const SHELL_PATH = { below: [0, -0.115, -0.05], port: [0, -0.052, -0.095], inside: [0, -0.03, -0.15] };
 const Q_PORT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, Math.PI)); // palma para cima, dedos para a frente            // "cinto": fora da tela, embaixo à esquerda
+// Revólver: bala e speedloader presos pela ponta dos dedos (mão 3D: dedos -Z, palma -Y), apontando
+// para onde a PALMA olha. Na carga a palma fica virada para a boca das câmaras e os dedos para o lado
+// da armação: o punho e o braço ficam de lado, sem tampar o tambor.
+const ROUND_IN_HAND = V(-0.012, -0.024, -0.122);
+const LOADER_IN_HAND = V(0.0, -0.03, -0.125);
+const Q_LOAD = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, -Math.PI / 2, 0)); // palma → frente da arma, dedos → direita da arma
+const Q_PUSH = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, -Math.PI / 2, 0)); // palma empurrando para trás (vareta do extrator)
+const PALM = V(0, -0.028, -0.055);                                                       // centro da palma (espaço da mão)
+const Q_ITEM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));    // item (eixo -Z) → direção da palma (-Y)
+const Q_CRADLE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, Math.PI)); // palma para cima, dedos abraçando o tambor
+// Linha do tempo da recarga do revólver (ver REV em combat.js). Devolve os pesos de cada movimento:
+// open = braço aberto, push = extrator empurrado, tilt = cano para cima (estojos caem), load = cano
+// para baixo (boca das câmaras para a câmera), flick = tranco ao fechar, roll = arma deitada;
+// keys = [tempo 0..1, pose da mão esquerda, câmara] (poses em reloadHand).
+function revTimeline(pl) {
+  const T = pl.total, t = clamp(pl.t, 0, T), o = { mode: pl.kind, prevLive: pl.prevLive, n: pl.n };
+  if (pl.kind === 'speed') {
+    const u = t / T;
+    o.roll = smooth(ramp(u, 0, 0.1)) - smooth(ramp(u, 0.86, 1));
+    o.open = smooth(ramp(u, 0.06, 0.15)) - smooth(ramp(u, 0.8, 0.87));
+    o.push = smooth(ramp(u, 0.2, 0.24)) - smooth(ramp(u, 0.3, 0.36));
+    o.ejected = u >= 0.235;
+    o.tilt = smooth(ramp(u, 0.14, 0.21)) - smooth(ramp(u, 0.3, 0.4));
+    o.load = smooth(ramp(u, 0.36, 0.48)) - smooth(ramp(u, 0.76, 0.86));
+    o.flick = Math.sin(Math.PI * ramp(u, 0.8, 0.9));
+    o.loaded = u >= REV.speedAt;
+    o.loaderHeld = u > 0.42 && u < 0.74;
+    o.dropped = u >= 0.74;
+    o.twist = Math.sin(Math.PI * ramp(u, 0.63, 0.69));
+    o.keys = [[0, 'grip'], [0.1, 'cradle'], [0.15, 'cradle'], [0.2, 'rod'], [0.3, 'rod'], [0.42, 'belt'], [0.55, 'lBehind'], [0.62, 'lIn'], [0.68, 'lIn'], [0.74, 'lAway'], [0.8, 'cradle'], [0.86, 'cradle'], [0.97, 'grip']];
+    return o;
+  }
+  // bala a bala: abre, tira só os estojos vazios, uma ida ao cinto por bala, fecha
+  const I = pl.intro, O = I + pl.n * pl.per, ui = t / I, uo = t > O ? (t - O) / pl.outro : 0;
+  o.roll = smooth(ramp(t, 0, 0.22)) - smooth(ramp(t, T - 0.25, T));
+  o.open = smooth(ramp(ui, 0.12, 0.35)) - smooth(ramp(uo, 0.1, 0.42));
+  o.push = smooth(ramp(ui, 0.46, 0.54)) - smooth(ramp(ui, 0.6, 0.72));
+  o.ejected = ui >= 0.54;
+  o.tilt = smooth(ramp(ui, 0.36, 0.48)) - smooth(ramp(ui, 0.62, 0.82));
+  o.load = smooth(ramp(ui, 0.7, 1)) - smooth(ramp(uo, 0, 0.4));
+  o.flick = Math.sin(Math.PI * ramp(uo, 0.2, 0.5));
+  const k = [[0, 'grip'], [0.3 * I, 'cradle'], [0.36 * I, 'cradle'], [0.46 * I, 'rod'], [0.68 * I, 'rod'], [I, 'belt']];
+  o.roundHeld = false;
+  for (let i = 0; i < pl.n; i++) {
+    const t0 = I + i * pl.per, last = i === pl.n - 1, ch = pl.prevLive + i;
+    k.push([t0 + 0.34 * pl.per, 'rBehind', ch], [t0 + 0.5 * pl.per, 'rIn', ch], [t0 + 0.56 * pl.per, 'rIn', ch], [t0 + pl.per, last ? 'cradle' : 'belt']);
+    if (t > t0 + 0.08 * pl.per && t < t0 + 0.5 * pl.per) o.roundHeld = true; // a bala some da mão quando entra (combat a conta no meio do ciclo)
+  }
+  k.push([O + 0.45 * pl.outro, 'cradle'], [T, 'grip']);
+  o.keys = k.map(([tt, n, c]) => [tt / T, n, c]);
+  return o;
+}
 const SHOULDER = { R: V(0.2, -0.27, 0.2), L: V(-0.2, -0.27, 0.2) };
 const POLE = { R: V(0.75, -0.8, 0.35), L: V(-0.75, -0.8, 0.35) };
 const REST_R = { p: V(0.23, -0.35, -0.36), r: [0.55, -0.15, -0.35], c: [0.55, 0.55, 0.55, 0.55], t: [0.2, -0.2, 0.3] };
@@ -179,9 +232,11 @@ export class ViewModel {
     this.heldShell = buildShell(0xb03a2e); this.heldShell.position.copy(SHELL_IN_HAND); // na palma, ponta para os dedos
     this.heldBandage = buildBandage(); this.heldBandage.position.set(0, 0.04, -0.05);
     this.heldKit = buildMedkit(); this.heldKit.position.set(0, 0.07, -0.06);
-    this.heldLoader = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 6), MAT.brass);
-    this.heldLoader.position.set(0, -0.045, -0.04);
-    this.heldItems = [this.heldMag, this.heldShell, this.heldBandage, this.heldKit, this.heldLoader];
+    this.heldRound = buildRevolverRound(false); this.heldRound.position.copy(ROUND_IN_HAND); this.heldRound.quaternion.copy(Q_ITEM);
+    this.heldSpeed = buildSpeedloader(); this.heldLoader = this.heldSpeed.group; this.heldLoader.position.copy(LOADER_IN_HAND);
+    this.heldItems = [this.heldMag, this.heldShell, this.heldBandage, this.heldKit, this.heldLoader, this.heldRound];
+    this.cylIdx = 0; this.cylAng = 0; // revólver: câmara embaixo do cão (gira 1/6 a cada tiro)
+    this.cylSt = ['L', 'L', 'L', 'L', 'L', 'L']; // o que tem em cada câmara: 'L' bala, 's' estojo vazio, '.' nada
     for (const item of this.heldItems) { item.visible = false; this.hands[1].root.add(item); }
 
     this.cases = []; // cartuchos ejetados
@@ -276,6 +331,7 @@ export class ViewModel {
       spec.flashMesh.rotation.z = Math.random() * Math.PI * 2;
     }
     if (!spec) return;
+    if (spec.parts && spec.parts.cyl) { this.cylSt[((this.cylIdx % 6) + 6) % 6] = 's'; this.cylIdx++; }
     if (spec.reload === 'shotgun') this.cycle = { t: -0.22, dur: 0.5, kind: 'pump', ejected: false };
     else if (spec.boltAction) this.cycle = { t: -0.3, dur: 0.55, kind: 'bolt', ejected: false };
     else if (spec.eject) this.spawnCase(spec);
@@ -330,6 +386,7 @@ export class ViewModel {
       if (p.mag) { p.mag.visible = !this.spec.magHidden; p.mag.position.set(0, 0, 0); p.mag.rotation.set(0, 0, 0); }
       if (p.pump) p.pump.position.z = 0;
       if (p.slide) p.slide.position.z = 0;
+      if (p.cyl) { p.cyl.crane.rotation.z = 0; p.cyl.star.position.z = 0; p.cyl.spin.rotation.z = this.cylAng = -this.cylIdx * Math.PI / 3; }
     }
     this.cycle = null; this.swingDur = 0;
     this.trail.setWeapon(this.weaponRoot, this.spec && this.spec.type === 'melee' ? this.spec.group : null);
@@ -437,7 +494,11 @@ export class ViewModel {
     // escopeta: fase da recarga cartucho a cartucho (para o debug, um plano de 3 cartuchos com bomba)
     let plan = cb.reloading > 0 && shownIsCurrent ? cb.reloadPlan : null;
     if (this.debug.reloadP != null && spec && spec.reload === 'shotgun') { plan = { n: 3, intro: SHELL.intro, per: SHELL.per, outro: SHELL.pump, pump: true }; plan.total = plan.intro + 3 * plan.per + plan.outro; plan.t = this.debug.reloadP * plan.total; }
-    this.shot = plan ? shellPhase(plan) : null;
+    // revólver no debug: debug.revMode = 'speed' (padrão) | 'single' (debug.revN balas)
+    if (this.debug.reloadP != null && spec && spec.reload === 'revolver') plan = this.debugRevPlan(this.debug.reloadP);
+    this.shot = plan && spec && spec.reload === 'shotgun' ? shellPhase(plan) : null;
+    this.rev = plan && plan.kind && spec && spec.reload === 'revolver' ? revTimeline(plan) : null;
+    this.revMags = this.debug.reloadP != null && this.revPlanDbg ? this.revPlanDbg.mags : shownIsCurrent && spec ? cb.mags[spec.id] : 6;
     wt.reload = approach(wt.reload, reloadP >= 0 ? 1 : 0, dt * 8);
 
     // ---- mira ----
@@ -569,7 +630,9 @@ export class ViewModel {
     }
     this.updateCycle(dt, spec, parts);
     if (reload) this.applyReloadParts(spec, parts, reloadP, wt.reload);
+    if (parts.cyl) this.updateCylinder(dt, parts.cyl);
     this.weaponRoot.updateMatrixWorld(true);
+    if (parts.cyl) this.revDrops(parts.cyl);
     // rastro só na parte rápida do golpe (do fim da preparação até o fim do acompanhamento)
     this.trail.update(dt, swingP > 0.2 && swingP < 0.78 && !!spec && spec.type === 'melee' && this.weaponRoot.visible !== false, this.trailColor);
 
@@ -735,6 +798,16 @@ export class ViewModel {
         const slam = Math.sin(Math.PI * ramp(p, T.release[0], T.release[1] + 0.05));
         off[3] -= 0.07 * slam; off[1] += 0.006 * slam;
       }
+    } else if (spec.reload === 'revolver' && this.rev) {
+      // deita a arma (tambor abre para cima/esquerda), cano para cima ao ejetar, para baixo ao
+      // carregar (boca das câmaras de frente para a câmera) e um tranco de pulso ao fechar
+      const r = this.rev, k = r.roll;
+      off[0] = -0.08 * k; off[1] = 0.035 * k; off[2] = 0.04 * k;
+      off[3] = 0.22 * k; off[4] = 0.28 * k; off[5] = -0.8 * k;
+      off[3] += 0.75 * r.tilt; off[1] += 0.04 * r.tilt; off[5] += 0.25 * r.tilt; off[3] += Math.sin(this.time * 55) * 0.03 * r.push;
+      off[3] -= 0.85 * r.load; off[5] += 0.15 * r.load; off[2] -= 0.02 * r.load; off[0] += 0.01 * r.load; off[1] += 0.045 * r.load;
+      off[5] += 0.5 * r.flick; off[4] -= 0.12 * r.flick; off[1] += 0.015 * r.flick;
+      if (r.twist) off[5] += 0.04 * r.twist;
     } else if (spec.reload === 'revolver') {
       off[0] = -0.07 * roll; off[1] = 0.03 * roll; off[2] = 0.03 * roll;
       off[3] = 0.28 * roll; off[4] = 0.25 * roll; off[5] = -0.75 * roll;
@@ -804,6 +877,7 @@ export class ViewModel {
       if (p < T.back[0]) return up;
       return seg(up, gripPose, T.back);
     }
+    if (spec.reload === 'revolver' && this.rev && spec.parts.cyl) return this.revHand(spec, gripPose, mixH);
     if (spec.reload === 'revolver') {
       const drum = mk(rest(V(0, -0.075, 0.0)), qOpen, grab);
       const beltPose = mk(belt, qOpen, open);
@@ -863,7 +937,7 @@ export class ViewModel {
         const back = smooth(ramp(u, 0.25, 0.5)) - smooth(ramp(u, 0.5, 0.75));
         parts.bolt.rotation.z = -up * 1.2; parts.bolt.position.z = back * 0.07; parts.bolt.position.y = up * 0.012;
       }
-    } else if (spec.reload === 'revolver' && parts.drum) {
+    } else if (spec.reload === 'revolver' && parts.drum && !parts.cyl) {
       const open = smooth(ramp(p, 0.2, 0.3)) - smooth(ramp(p, 0.8, 0.9));
       parts.drum.rotation.z = open * Math.PI * 2 * 1.5 + (p > 0.3 && p < 0.5 ? (p - 0.3) * 40 : 0);
       parts.drum.position.x = -0.045 * open;
@@ -874,6 +948,123 @@ export class ViewModel {
     }
   }
 
+  // ---------- revólver ----------
+  debugRevPlan(p) {
+    const mode = this.debug.revMode || 'speed', n = this.debug.revN || 2;
+    let pl = this.revPlanDbg;
+    if (!pl || pl.kind !== mode || pl.n0 !== n) {
+      pl = mode === 'single'
+        ? { kind: 'single', n, n0: n, intro: REV.intro, per: REV.per, outro: REV.close, prevLive: 6 - n }
+        : { kind: 'speed', n: 6, n0: n, total: REV.speed, prevLive: 2 };
+      if (mode === 'single') pl.total = pl.intro + n * pl.per + pl.outro;
+      this.revPlanDbg = pl;
+      for (let k = 0; k < 6; k++) this.cylSt[k] = (((k - this.cylIdx) % 6) + 6) % 6 < pl.prevLive ? 'L' : 's';
+    }
+    pl.t = p * pl.total;
+    pl.mags = mode === 'single' ? pl.prevLive + clamp(Math.floor((pl.t - pl.intro) / pl.per - 0.5) + 1, 0, n) : (p >= REV.speedAt ? 6 : 0);
+    return pl;
+  }
+  // Tambor: gira até a câmara da vez, abre no braço, extrator empurra, e mostra em cada câmara
+  // bala, estojo vazio ou nada (a câmara `idx` está embaixo do cão; as seguintes ainda vão disparar).
+  updateCylinder(dt, cyl) {
+    const r = this.rev, target = -this.cylIdx * Math.PI / 3;
+    this.cylAng += (target - this.cylAng) * Math.min(1, dt * 28);
+    cyl.spin.rotation.z = this.cylAng;
+    cyl.crane.rotation.z = r ? r.open * cyl.open : 0;
+    cyl.star.position.z = r ? r.push * 0.019 : 0;
+    const mags = this.revMags != null ? this.revMags : 6, st = this.cylSt;
+    const offOf = (k) => (((k - this.cylIdx) % 6) + 6) % 6;
+    if (r) this._revLast = r;
+    else if (this._revLast) { // recarga acabou: as balas ficam nas próximas câmaras; o que foi ejetado sumiu
+      const ej = this._revLast.ejected;
+      for (let k = 0; k < 6; k++) st[k] = offOf(k) < mags ? 'L' : ej ? '.' : st[k];
+      this._revLast = null;
+    }
+    if (!r) { // pente mudou por fora (admin, troca de arma): as balas ficam nas próximas câmaras
+      let n = 0; for (const x of st) if (x === 'L') n++;
+      if (n !== mags) for (let k = 0; k < 6; k++) st[k] = offOf(k) < mags ? 'L' : st[k] === 'L' ? '.' : st[k];
+    }
+    for (let k = 0; k < 6; k++) {
+      const c = cyl.chambers[k];
+      const x = r && r.ejected ? (offOf(k) < mags ? 'L' : '.') : st[k];
+      c.live.visible = x === 'L'; c.spent.visible = x === 's';
+    }
+  }
+  // Quedas: estojos (e as balas boas, no speedloader) ao ejetar; o speedloader vazio ao soltar.
+  revDrops(cyl) {
+    const r = this.rev;
+    if (r && r.ejected && !this._revEj) {
+      const up = V(0, 0, 1).applyQuaternion(cyl.spin.getWorldQuaternion(new THREE.Quaternion()));
+      for (let k = 0; k < 6; k++) {
+        const x = this.cylSt[k], live = x === 'L';
+        if (x === '.' || (r.mode === 'single' && live)) continue; // bala a bala: as boas ficam no tambor
+        const src = live ? cyl.chambers[k].live : cyl.chambers[k].spent;
+        const m = buildRevolverRound(!live);
+        src.getWorldPosition(m.position); src.getWorldQuaternion(m.quaternion);
+        this.group.add(m);
+        this.cases.push({
+          mesh: m, life: 1.1,
+          vel: up.clone().multiplyScalar(0.25 + Math.random() * 0.3).add(V((Math.random() - 0.5) * 0.25, -0.15 - Math.random() * 0.2, (Math.random() - 0.5) * 0.2)),
+          spin: V((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10),
+        });
+      }
+    }
+    if (r && r.dropped && !this._revDrop && this.heldLoader.parent) {
+      const m = buildSpeedloader(); for (const rd of m.rounds) rd.visible = false;
+      this.heldLoader.getWorldPosition(m.group.position); this.heldLoader.getWorldQuaternion(m.group.quaternion);
+      this.group.add(m.group);
+      this.cases.push({ mesh: m.group, life: 1.0, vel: V(-0.25, -0.2, 0.1), spin: V(4, 1, 6) });
+    }
+    this._revEj = !!(r && r.ejected); this._revDrop = !!(r && r.dropped);
+  }
+  // Mão esquerda na recarga do revólver: segue as poses da linha do tempo (revTimeline.keys).
+  revHand(spec, gripPose, mixH) {
+    const r = this.rev, cyl = spec.parts.cyl, wq = this.weaponRoot.quaternion;
+    const axis = V(0, 0, 1).applyQuaternion(wq);                       // eixo do tambor (para trás)
+    const h = this.hands[1], go = h && h.gripOff ? [-h.gripOff[0], h.gripOff[1], h.gripOff[2]] : [0, 0.03, 0.07];
+    const wrapAt = (pt, q, c) => { const hq = wq.clone().multiply(q); return { p: V(...go).applyQuaternion(hq).add(pt), q: hq, c }; };
+    const placeAt = (pt, inHand, q, c) => { const hq = wq.clone().multiply(q); return { p: pt.clone().sub(inHand.clone().applyQuaternion(hq)), q: hq, c }; };
+    const holdAt = (pt, inHand, c) => placeAt(pt, inHand, Q_LOAD, c);
+    const center = cyl.spin.getWorldPosition(V());
+    const down = V(0, -1, 0).applyQuaternion(wq), right = V(1, 0, 0).applyQuaternion(wq);
+    const chamberPt = (ch) => {
+      const k = (((this.cylIdx + ch) % 6) + 6) % 6;
+      return cyl.chambers[k].live.getWorldPosition(V());
+    };
+    const rimPlane = cyl.spin.localToWorld(V(0, 0, cyl.L / 2 + ROUND.rimT));
+    const pinch = [0.42, 0.5, 0.62, 0.66], loaderGrip = [0.55, 0.6, 0.66, 0.7];
+    const pose = (name, ch) => {
+      switch (name) {
+        case 'grip': return gripPose;
+        case 'cradle': return wrapAt(center.clone().addScaledVector(down, 0.03).addScaledVector(right, 0.004), Q_CRADLE, [0.5, 0.55, 0.6, 0.6]);
+        case 'rod': { const head = cyl.star.localToWorld(V(0, 0, -cyl.L / 2 - 0.05)); return placeAt(head, PALM, Q_PUSH, [0.35, 0.35, 0.4, 0.4]); }
+        case 'belt': return { p: BELT.clone(), q: wq.clone().multiply(Q_LOAD), c: pinch };
+        case 'rBehind': return holdAt(chamberPt(ch).addScaledVector(axis, 0.04), ROUND_IN_HAND, pinch);
+        case 'rIn': return holdAt(chamberPt(ch), ROUND_IN_HAND, pinch);
+        case 'lBehind': return holdAt(rimPlane.clone().addScaledVector(axis, 0.05), LOADER_IN_HAND, loaderGrip);
+        case 'lIn': return holdAt(rimPlane, LOADER_IN_HAND, loaderGrip);
+        case 'lAway': return holdAt(rimPlane.clone().addScaledVector(axis, 0.05).addScaledVector(right, -0.07), LOADER_IN_HAND, [0.4, 0.45, 0.5, 0.5]);
+        default: return gripPose;
+      }
+    };
+    // speedloader: gira junto com o tambor para as balas casarem com as câmaras
+    const sq = cyl.spin.getWorldQuaternion(new THREE.Quaternion());
+    this._loaderQ = wq.clone().multiply(Q_LOAD).invert().multiply(sq);
+    const keys = r.keys, u = clamp(this.revU(), 0, 1);
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (u < keys[i + 1][0]) {
+        const a = pose(keys[i][1], keys[i][2]), b = pose(keys[i + 1][1], keys[i + 1][2]);
+        const k = smooth(ramp(u, keys[i][0], keys[i + 1][0]));
+        return mixH(a, b, k);
+      }
+    }
+    return pose(keys[keys.length - 1][1], keys[keys.length - 1][2]);
+  }
+  revU() {
+    const cb = this.G.combat, pl = this.debug.reloadP != null ? this.revPlanDbg : cb.reloadPlan;
+    return pl ? pl.t / pl.total : 1;
+  }
+
   updateHeldItems(spec, reloadP, wt) {
     for (const item of this.heldItems) item.visible = false;
     if (this.heal && wt.heal > 0.3) {
@@ -882,7 +1073,15 @@ export class ViewModel {
     if (!spec || reloadP < 0 || wt.reload < 0.1) return;
     const p = reloadP;
     if (spec.reload === 'mag') { const T = this.magTimeline(spec); if (p > T.held[0] && p < T.held[1]) this.heldMag.visible = true; }
-    else if (spec.reload === 'revolver' && p > 0.64 && p < 0.84) this.heldLoader.visible = true;
+    else if (spec.reload === 'revolver' && this.rev) {
+      const r = this.rev;
+      this.heldRound.visible = !!r.roundHeld;
+      if (r.loaderHeld) {
+        this.heldLoader.visible = true;
+        this.heldSpeed.rounds.forEach((rd, k) => { rd.visible = !r.loaded && (((k - this.cylIdx) % 6) + 6) % 6 < r.n; }); // só as balas que tinha no bolso
+        if (this._loaderQ) this.heldLoader.quaternion.copy(this._loaderQ);
+      }
+    }
     else if (spec.reload === 'shotgun' && this.shot && this.shot.k === 'shell') {
       this.heldShell.visible = this.shot.f > 0.06 && this.shot.f < 0.62; // cartucho na mão até sumir dentro do tubo
     }

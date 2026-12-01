@@ -10,7 +10,7 @@ export const WEAPONS = [
   { id: 'bastao', nome: 'Bastão', stars: 1, melee: true, dmg: 19, range: 2.5, rate: 0.48, durability: 65, color: 0x74502e, scale: [0.55, 0.65, 1.65] },
   { id: 'facao', nome: 'Facão reforçado', stars: 2, melee: true, dmg: 38, range: 2.6, rate: 0.42, durability: 120, color: 0x555c60, scale: [0.55, 0.55, 1.35] },
   { id: 'sabre', nome: 'Sabre pirata', stars: 3, melee: true, dmg: 34, range: 2.5, rate: 0.4, durability: 150, color: 0xb58d4a, scale: [0.5, 0.5, 1.5] },
-  { id: 'revolver', nome: 'Revólver', stars: 2, dmg: 26, mag: 6, rate: 0.38, spread: 0.028, range: 60, reload: 1.55, recoil: 0.026, pellets: 1, ammo: 'municao', durability: 90, color: 0x514b45, scale: [0.8, 0.75, 0.95] },
+  { id: 'revolver', nome: 'Revólver', stars: 2, dmg: 26, mag: 6, rate: 0.38, spread: 0.028, range: 60, reload: 1.55, cylinder: true, recoil: 0.026, pellets: 1, ammo: 'municao', durability: 90, color: 0x514b45, scale: [0.8, 0.75, 0.95] },
   { id: 'pistola', nome: 'Pistola', stars: 3, dmg: 30, mag: 12, rate: 0.24, spread: 0.009, range: 100, reload: 1.5, recoil: 0.02, pellets: 1, ammo: 'municao', durability: 140, color: 0x33383c, scale: [0.9, 0.85, 0.9], automatic: true },
   { id: 'escopeta', nome: 'Escopeta', stars: 4, dmg: 12, mag: 5, rate: 0.8, spread: 0.07, range: 32, reload: 1.9, perShell: true, recoil: 0.04, pellets: 8, ammo: 'cartucho', durability: 110, color: 0x4c3525, scale: [1, 1, 1.7] },
   { id: 'rifle', nome: 'Rifle', stars: 4, dmg: 38, mag: 20, rate: 0.12, spread: 0.006, range: 140, reload: 2, recoil: 0.018, pellets: 1, ammo: 'municao', durability: 190, color: 0x454239, scale: [0.8, 0.8, 1.8], automatic: true },
@@ -42,6 +42,10 @@ const RECOIL = { minigun: [0.012, 0.012], pistola: [0.075, 0.024], revolver: [0.
 const GUN_SOUND = { minigun: 'rifle', pistola: 'pistol', revolver: 'revolver', escopeta: 'shotgun', rifle: 'rifle', rifle_precisao: 'sniper' };
 // recarga cartucho a cartucho (escopeta): levantar, cada cartucho, fechar (bomba só se estava vazia)
 export const SHELL = { intro: 0.3, per: 0.42, end: 0.25, pump: 0.5 };
+// revólver: faltando até `few` balas → abre, tira só os estojos vazios e põe bala por bala
+// (intro = abrir + ejetar, per = cada bala, close = fechar); senão → ejeta tudo e usa o speedloader
+// (as 6 de uma vez; `speedAt` = fração em que as balas entram nas câmaras)
+export const REV = { few: 3, intro: 0.85, per: 0.5, close: 0.42, speed: 2.0, speedAt: 0.66 };
 const STARTER_WEAPONS = ['tabua_prego', 'cano', 'faca_manteiga', 'bastao'];
 const _o = new THREE.Vector3(), _dir = new THREE.Vector3(), _m = new THREE.Vector3(), _mw = new THREE.Vector3();
 const stars = (count) => '★'.repeat(count);
@@ -186,6 +190,22 @@ export class Combat {
     if (!w || !w.ammo || w.noReload || this.reloading > 0 || this.mags[w.id] >= w.mag) return;
     if (!inv[w.ammo]) { this.G.hud.msg('Sem munição'); return; }
     const pp = this.G.player.body.pos;
+    if (w.cylinder) { // REVÓLVER
+      const mag = this.mags[w.id], missing = w.mag - mag;
+      let plan;
+      if (mag > 0 && missing <= REV.few) {
+        const n = Math.min(missing, inv[w.ammo]);
+        plan = { kind: 'single', n, intro: REV.intro, per: REV.per, outro: REV.close, pump: false, prevLive: mag, t: 0, done: 0 };
+        plan.total = plan.intro + n * plan.per + plan.outro;
+      } else {
+        // as balas boas que sobraram saem junto com os estojos: voltam para o bolso
+        inv[w.ammo] += mag; this.mags[w.id] = 0;
+        plan = { kind: 'speed', n: Math.min(w.mag, inv[w.ammo]), total: REV.speed, prevLive: mag, t: 0, done: 0 };
+      }
+      this.reloadPlan = plan; this.reloading = plan.total; this.reloadSample = null;
+      sfx.click(pp, 0.7); // destrava e abre o tambor
+      return;
+    }
     if (w.perShell) { // ESCOPETA: um cartucho por vez — o tempo depende de quantos faltam
       const mag = this.mags[w.id], n = Math.min(w.mag - mag, inv[w.ammo]), empty = mag === 0;
       const plan = { n, intro: SHELL.intro, per: SHELL.per, outro: empty ? SHELL.pump : SHELL.end, pump: empty, t: 0, done: 0 };
@@ -294,9 +314,28 @@ export class Combat {
     this.cooldown -= dt;
     this.bloom = Math.max(0, (this.bloom || 0) - dt * 2.5);
     this.aiming = !!w && !building && !looting && !!w.ammo && !w.noReload && inp.mouse.right && !G.player.dead && !G.player.downed && !G.player.swimming;
-    if (this.reloading > 0 && w && this.reloadPlan) {
-      const pl = this.reloadPlan, inv = G.survival.inv;
+    if (this.reloading > 0 && w && this.reloadPlan && this.reloadPlan.kind === 'speed') {
+      // speedloader: as balas entram todas juntas; sons de estojos caindo, encaixe e tambor fechando
+      const pl = this.reloadPlan, inv = G.survival.inv, f0 = pl.t / pl.total, pos = G.player.body.pos;
       pl.t += dt; this.reloading = pl.total - pl.t;
+      const f = pl.t / pl.total, at = (x) => f0 < x && f >= x;
+      if (at(0.24)) for (let i = 0; i < 4; i++) setTimeout(() => sfx.click(pos, 1.3 + Math.random() * 0.5), i * 55 + Math.random() * 40);
+      if (at(REV.speedAt)) {
+        const n = Math.min(pl.n, inv[w.ammo], w.mag - this.mags[w.id]);
+        this.mags[w.id] += n; inv[w.ammo] -= n; pl.done = n;
+        sfx.shell(pos);
+      }
+      if (at(0.86)) sfx.click(pos, 1.1);
+      if (this.reloading <= 0) { this.reloading = 0; this.reloadPlan = null; }
+    } else if (this.reloading > 0 && w && this.reloadPlan) {
+      const pl = this.reloadPlan, inv = G.survival.inv;
+      const f0 = pl.t;
+      pl.t += dt; this.reloading = pl.total - pl.t;
+      if (pl.kind === 'single') { // revólver bala a bala: estojos caindo e tambor fechando
+        const pos = G.player.body.pos, o = pl.intro + pl.n * pl.per;
+        if (f0 < pl.intro * 0.55 && pl.t >= pl.intro * 0.55) for (let i = 0; i < 6 - pl.prevLive; i++) setTimeout(() => sfx.click(pos, 1.3 + Math.random() * 0.5), i * 60 + Math.random() * 40);
+        if (f0 < o + pl.outro * 0.4 && pl.t >= o + pl.outro * 0.4) sfx.click(pos, 1.1);
+      }
       // cada cartucho entra no carregador quando a mão o empurra na janela (metade do ciclo)
       const due = Math.max(0, Math.min(pl.n, Math.floor((pl.t - pl.intro) / pl.per - 0.5) + 1));
       while (pl.done < due && inv[w.ammo] > 0 && this.mags[w.id] < w.mag) {
@@ -307,7 +346,10 @@ export class Combat {
       if (inp.mouse.leftPressed && this.mags[w.id] > 0 && pl.n > pl.done + 1 && pl.t > pl.intro) {
         pl.n = pl.done + 1; pl.total = pl.intro + pl.n * pl.per + pl.outro; this.reloading = pl.total - pl.t;
       }
-      if (this.reloading <= 0) { this.reloading = 0; this.reloadPlan = null; if (pl.pump) sfx.shell(G.player.body.pos); }
+      if (this.reloading <= 0) {
+        this.reloading = 0; this.reloadPlan = null;
+        if (pl.pump) sfx.shell(G.player.body.pos);
+      }
     } else if (this.reloading > 0 && w) {
       this.reloading -= dt;
       if (this.reloading <= 0) {
