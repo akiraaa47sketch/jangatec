@@ -173,6 +173,7 @@ const _d = new THREE.Vector3(), _dir = new THREE.Vector3(), _pp = new THREE.Vect
 const _e = new THREE.Vector3();
 
 const WRIST_MAX = 0.8; // ~45°: dobra máxima do pulso antes de o cotovelo acompanhar
+const HOSE_WRIST = 0.5; // ~30°: dobra máxima do pulso no braço de mangueira (o resto vai para o cotovelo)
 const _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 // Braço LISO: um tubo só (sem emenda nem bolinha no cotovelo) que se dobra numa curva arredondada.
 // A linha central sai do ombro, faz uma curva suave no cotovelo e vai até o pulso; a espessura afina
@@ -224,16 +225,37 @@ export function buildArm() {
   // Mangueira (braço de desenho): curva cúbica do ombro até DENTRO da luva, chegando na direção do
   // antebraço da mão (back) — a luva sempre continua a linha do braço, sem "pulso quebrado"; o
   // cotovelo do IK só diz para que lado o braço faz a barriga.
-  function hoseLine(S, E, W, back) {
-    // alça do pulso: longa quando a mão já aponta para o cotovelo, curta quando aponta para outro lado
-    // (aí a mangueira faz uma curva redonda logo depois da luva, em vez de um arco enorme na tela)
-    const al = _pt.subVectors(E, W).normalize().dot(back);
-    _a.copy(S).lerp(E, 0.55);
-    _b.copy(W).addScaledVector(back, 0.05 + 0.11 * Math.max(0, al));
-    _t.copy(W).addScaledVector(back, -0.02);
+  // Antes a mangueira saía da luva na direção da mão e fazia a curva logo depois do punho: quando a
+  // mão apontava para longe do ombro (guarda do martelo, escopeta, mão de apoio) aparecia um "pulso
+  // quebrado". Agora: um ANTEBRAÇO RETO sai do punho, no máximo HOSE_WRIST fora da linha da mão
+  // (o resto da dobra vai para o cotovelo), e a curva arredondada fica no cotovelo, longe da luva.
+  function hoseLine(S, E, W, back, pole) {
+    // direção do antebraço: a da mão, girada para o ombro só o que passar do limite do pulso
+    _d.subVectors(S, W).normalize();
+    _n.copy(back);
+    const ang = back.angleTo(_d);
+    if (ang > HOSE_WRIST) {
+      _q2.setFromUnitVectors(back, _d);
+      _n.applyQuaternion(_q3.identity().slerp(_q2, (ang - HOSE_WRIST) / ang));
+    }
+    const dist = S.distanceTo(W);
+    const fl = Math.min(0.2, dist * 0.5); // comprimento do antebraço reto
+    _e.copy(W).addScaledVector(_n, fl);   // cotovelo
+    // braço: cúbica ombro → cotovelo, chegando alinhada com o antebraço (cotovelo redondo) e com
+    // uma leve barriga para o lado do cotovelo do IK (pole)
+    const ue = _e.distanceTo(S);
+    _a.copy(S).lerp(_e, 0.35).addScaledVector(pole, 0.03);
+    _b.copy(_e).addScaledVector(_n, Math.min(0.09, ue * 0.45));
+    _t.copy(W).addScaledVector(back, -0.03); // ponta escondida dentro da luva
+    // distribui os anéis pelo comprimento (curva do braço + antebraço reto + pedacinho na luva)
+    const lA = ue * 1.15, lF = fl, lG = 0.03, tot = lA + lF + lG;
     for (let i = 0; i <= ARM_LEN; i++) {
-      const u = i / ARM_LEN, m = 1 - u;
-      C[i].copy(S).multiplyScalar(m * m * m).addScaledVector(_a, 3 * m * m * u).addScaledVector(_b, 3 * m * u * u).addScaledVector(_t, u * u * u);
+      const d = (i / ARM_LEN) * tot;
+      if (d <= lA) {
+        const u = d / lA, m = 1 - u;
+        C[i].copy(S).multiplyScalar(m * m * m).addScaledVector(_a, 3 * m * m * u).addScaledVector(_b, 3 * m * u * u).addScaledVector(_e, u * u * u);
+      } else if (d <= lA + lF) C[i].lerpVectors(_e, W, (d - lA) / lF);
+      else C[i].lerpVectors(W, _t, (d - lA - lF) / lG);
     }
   }
   function skin(uE, pole) {
@@ -276,7 +298,7 @@ export function buildArm() {
     if (_pp.lengthSq() < 1e-6) _pp.set(0, -1, 0);
     _pp.normalize();
     _e.copy(S).addScaledVector(_dir, x).addScaledVector(_pp, h);
-    if (hose && back) { hoseLine(S, _e, W, back); skin(0.5, _pp); return; }
+    if (hose && back) { hoseLine(S, _e, W, back, _pp); skin(0.5, _pp); return; }
     if (back) {
       _d.subVectors(_e, W).normalize();
       const ang = _d.angleTo(back);
