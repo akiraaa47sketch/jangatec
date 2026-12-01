@@ -1107,7 +1107,7 @@ export class Enemies {
     if (G.vfx) G.vfx.dust({ x: p.x, y: p.y + 0.9, z: p.z }, 6, 0xdff4ff, 3);
     if (e.flyT > 0 && G.melee) { // arremessado para fora da jangada
       G.melee.say(p, 'AO MAR!', '#7fd8ff', true);
-      if (e.flyBy === 'L') { G.melee.gainFury(10); G.melee.addStyle('sea'); }
+      if (e.flyBy === 'L') G.melee.gainFury(10);
       this.damage(e, 8, e.flyBy || 'L');
     }
     e.flyT = 0;

@@ -585,26 +585,18 @@ body.touch #fps { left: auto; right: calc(14px + env(safe-area-inset-right)); to
 #meleeHud.riposte b { color: #ffd23f; font-size: 26px; text-shadow: 0 2px 0 #3a2400, 0 0 14px rgba(255, 200, 60, 0.8); animation: riposteBeat 0.5s ease-in-out infinite; }
 #meleeHud.riposte span { color: #fff2c0; }
 @keyframes meleePop { from { transform: scale(1.5); opacity: 0.2; } to { transform: scale(1); opacity: 1; } }
-/* estilo do combate (D → S) e fúria: à esquerda da mira */
+/* fúria e pistola: à esquerda da mira */
 #styleHud { position: absolute; right: calc(50% + 58px); top: calc(50% - 70px); display: grid; justify-items: end; gap: 3px; pointer-events: none;
-  line-height: 1; text-shadow: 0 2px 0 #1a0a05, 0 0 8px rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 0.35s; --rk: #c8d2da; }
+  line-height: 1; text-shadow: 0 2px 0 #1a0a05, 0 0 8px rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 0.35s; }
 #styleHud.on { opacity: 1; }
-#styleHud b { font: 400 48px/0.85 var(--display); color: var(--rk); letter-spacing: 0.02em; }
-#styleHud span { font: 800 10px var(--ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--rk); opacity: 0.9; }
-#styleHud .sb { display: block; width: 86px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
-#styleHud .sb s, #styleHud .fu s { display: block; height: 100%; width: 0; background: var(--rk); transition: width 0.15s; }
+#styleHud .fu s { display: block; height: 100%; width: 0; transition: width 0.15s; }
 #styleHud .fu { position: relative; display: block; width: 118px; height: 7px; margin-top: 15px; border-radius: 4px; background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 120, 60, 0.55); overflow: visible; font-style: normal; }
 #styleHud .fu s { border-radius: 3px; background: linear-gradient(90deg, #8a1a10, #ff5b2b, #ffb347); }
 #styleHud .fu u { position: absolute; right: 0; bottom: 9px; font: 800 9px var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: #ffb38a; text-decoration: none; white-space: nowrap; }
-#styleHud.rC { --rk: #9fe8ff; } #styleHud.rB { --rk: #8fffb0; } #styleHud.rA { --rk: #ffd23f; }
-#styleHud.rS { --rk: #ff5b4b; } #styleHud.rS b { animation: rankS 0.5s ease-in-out infinite alternate; }
-#styleHud.up b { animation: rankUp 0.35s ease-out; }
 #styleHud.ready .fu { box-shadow: 0 0 10px #ff6a2a; animation: furyReady 0.6s ease-in-out infinite alternate; }
 #styleHud.ready .fu u, #styleHud.active .fu u { color: #ffd23f; }
 #styleHud.active .fu s { background: linear-gradient(90deg, #ffb347, #ff5b2b); }
-@keyframes rankUp { from { transform: scale(1.8); filter: brightness(2); } to { transform: scale(1); } }
-@keyframes rankS { from { text-shadow: 0 2px 0 #1a0a05, 0 0 10px rgba(255, 70, 40, 0.6); } to { text-shadow: 0 2px 0 #1a0a05, 0 0 22px rgba(255, 90, 40, 1); } }
 @keyframes furyReady { from { box-shadow: 0 0 4px #ff6a2a; } to { box-shadow: 0 0 16px #ffb347; } }
 #styleHud .pi { font: 800 9px var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: #a89a86; font-style: normal; margin-top: 2px; }
 #styleHud .pi.ok { color: #ffd090; }
