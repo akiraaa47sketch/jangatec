@@ -196,7 +196,9 @@ function revTimeline(pl) {
   o.keys = k.map(([tt, n, c]) => [tt / T, n, c]);
   return o;
 }
-const SHOULDER = { R: V(0.2, -0.27, 0.2), L: V(-0.2, -0.27, 0.2) };
+// ombros baixos e para fora: o braço (mangueira) entra pela borda de baixo da tela em vez de passar
+// colado na câmera (de perto ele parecia gigante)
+const SHOULDER = { R: V(0.25, -0.44, 0.1), L: V(-0.25, -0.44, 0.1) };
 const POLE = { R: V(0.75, -0.8, 0.35), L: V(-0.75, -0.8, 0.35) };
 const REST_R = { p: V(0.23, -0.35, -0.36), r: [0.55, -0.15, -0.35], c: [0.55, 0.55, 0.55, 0.55], t: [0.2, -0.2, 0.3] };
 
@@ -703,7 +705,7 @@ export class ViewModel {
       hand.root.quaternion.copy(h.q);
       const busy = Math.max(this.w.carry, this.w.swim, this.w.mantle, this.w.heal) > 0.5;
       hand.setPose(h.c, h.t, busy ? null : h.jm);
-      this.arms[i].solve(i === 0 ? SHOULDER.R : SHOULDER.L, h.p, i === 0 ? POLE.R : POLE.L, i === 1 ? _back.set(0, 0, 1).applyQuaternion(h.q) : null); // mão esquerda: pulso não dobra além de ~45° (mão 3D: antebraço em +Z)
+      this.arms[i].solve(i === 0 ? SHOULDER.R : SHOULDER.L, h.p, i === 0 ? POLE.R : POLE.L, i === 1 || this.hands[i].armR ? _back.set(0, 0, 1).applyQuaternion(h.q) : null); // antebraço da mão (+Z): a mangueira chega alinhada; braço antigo: pulso esquerdo até ~45°
     }
 
     // ---- visibilidade da arma ----

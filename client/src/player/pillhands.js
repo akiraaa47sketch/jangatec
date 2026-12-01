@@ -4,6 +4,7 @@
 // então a mão segura igual nas duas câmeras.
 import * as THREE from '../three.js';
 import { buildRealHand, handReady } from './gunmodels.js';
+import { makeHose } from './hose.js';
 
 export const HAND_3P_SCALE = 1.6;              // um pouco maior que a real (personagem de desenho)
 const waiting = new Set();                       // pílulas criadas antes do modelo carregar
@@ -36,7 +37,14 @@ export function attachRealHands(pill, scale) {
     holder.add(h.root);
     g.parent.add(holder);
     g.visible = false;                            // a luva antiga fica escondida (volta se precisar)
-    hands[key] = { ...h, holder, curl: 0.4, target: 0.4 };
+    // o braço rígido vira mangueira: refeita a cada quadro até a luva (sem pulso quebrado)
+    const limbMesh = g.parent.children.find((c) => c.userData.armLimb);
+    let hose = null;
+    if (limbMesh) {
+      limbMesh.visible = false;
+      hose = makeHose(0.032, limbMesh.material); hose.mesh.userData.sharedGeo = false; g.parent.add(hose.mesh);
+    }
+    hands[key] = { ...h, holder, hose, out: new THREE.Vector3(side * 0.12, -0.15, 0).normalize(), curl: 0.4, target: 0.4 };
   }
   p.realHands = hands;
   // a âncora da arma passa a ser a própria mão direita (em metros, como na 1ª pessoa)
@@ -183,7 +191,28 @@ function reloadParts(spec, u, on, plan) {
   }
 }
 
+// Mangueiras: do ombro até dentro do punho da luva, chegando na direção do antebraço da mão (+Z).
+const _h0 = new THREE.Vector3(), _h1 = new THREE.Vector3(), _h2 = new THREE.Vector3(), _h3 = new THREE.Vector3(), _hb = new THREE.Vector3(), _up = new THREE.Vector3(0, 0, 1);
+function updateHoses(pill) {
+  const hands = pill.userData.parts && pill.userData.parts.realHands; if (!hands) return;
+  for (const key of ['R', 'L']) {
+    const h = hands[key]; if (!h || !h.hose) continue;
+    const w = h.holder.position, s = h.holder.scale.x, d = w.length();
+    _hb.set(0, 0, 1).applyQuaternion(h.holder.quaternion);           // antebraço da mão (no espaço do ombro)
+    const al = Math.max(0, -_h0.copy(w).normalize().dot(_hb)); // a mão aponta de volta para o ombro?
+    _h0.set(0, 0, 0);
+    _h1.copy(h.out).multiplyScalar(d * 0.35);
+    _h2.copy(w).addScaledVector(_hb, (0.08 + 0.2 * al) * Math.min(1, d / 0.6));
+    _h3.copy(w).addScaledVector(_hb, -0.018 * s);
+    h.hose.update(_h0, _h1, _h2, _h3, _up);
+  }
+}
+
 export function poseWeaponHands(pill, dt) {
+  poseWeaponHandsInner(pill, dt);
+  updateHoses(pill);
+}
+function poseWeaponHandsInner(pill, dt) {
   const ud = pill.userData, parts = ud.parts, hands = parts && parts.realHands, spec = ud.weaponSpec;
   if (!hands || !hands.R) return;
   const hR = hands.R, hL = hands.L, armL = parts.armL, uR = restHolder(hR), uL = hL ? restHolder(hL) : null;
@@ -257,12 +286,16 @@ export function poseWeaponHands(pill, dt) {
   // braço esquerdo mira no pulso e estica/encolhe (0,75–1,25×) para chegar; a mão fica do mesmo tamanho
   const par = armL.parent; par.updateMatrixWorld(true);
   const tLocal = par.worldToLocal(wristW.clone()).sub(armL.position);
-  const rest = uL.restP.clone(), restLen = rest.length(), dist = tLocal.length();
-  const qArm = new THREE.Quaternion().setFromUnitVectors(rest.clone().normalize(), tLocal.normalize());
+  const rest = uL.restP.clone(), dist = tLocal.length();
+  const qArm = new THREE.Quaternion().setFromUnitVectors(rest.clone().normalize(), tLocal.clone().normalize());
   const w = ud.gunW;
   armL.quaternion.slerp(qArm, w);
-  const f = 1 + (Math.min(1.25, Math.max(0.75, dist / restLen)) - 1) * w;
-  armL.scale.setScalar(f); hL.holder.scale.setScalar(uL.restS / f);
+  armL.updateMatrixWorld(true);
+  if (hL.hose) hL.holder.position.copy(uL.restP).lerp(armL.worldToLocal(wristW.clone()), w); // mangueira: a mão vai até o ponto exato (o braço estica)
+  else { // braço rígido: estica/encolhe um pouco para chegar
+    const f = 1 + (Math.min(1.25, Math.max(0.75, dist / rest.length())) - 1) * w;
+    armL.scale.setScalar(f); hL.holder.scale.setScalar(uL.restS / f);
+  }
   armL.updateMatrixWorld(true);
   const armW = armL.getWorldQuaternion(new THREE.Quaternion());
   hL.holder.quaternion.copy(uL.restQ).slerp(armW.invert().multiply(wristQ), w);

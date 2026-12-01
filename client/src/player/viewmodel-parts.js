@@ -220,8 +220,23 @@ export function buildArm() {
     }
     return (s1 + sb * 0.5) / tot; // posição (0..1) do cotovelo ao longo do braço
   }
-  function deform(S, E, W, pole) {
-    const uE = centerline(S, E, W);
+  function deform(S, E, W, pole) { skin(centerline(S, E, W), pole); }
+  // Mangueira (braço de desenho): curva cúbica do ombro até DENTRO da luva, chegando na direção do
+  // antebraço da mão (back) — a luva sempre continua a linha do braço, sem "pulso quebrado"; o
+  // cotovelo do IK só diz para que lado o braço faz a barriga.
+  function hoseLine(S, E, W, back) {
+    // alça do pulso: longa quando a mão já aponta para o cotovelo, curta quando aponta para outro lado
+    // (aí a mangueira faz uma curva redonda logo depois da luva, em vez de um arco enorme na tela)
+    const al = _pt.subVectors(E, W).normalize().dot(back);
+    _a.copy(S).lerp(E, 0.55);
+    _b.copy(W).addScaledVector(back, 0.05 + 0.11 * Math.max(0, al));
+    _t.copy(W).addScaledVector(back, -0.02);
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const u = i / ARM_LEN, m = 1 - u;
+      C[i].copy(S).multiplyScalar(m * m * m).addScaledVector(_a, 3 * m * m * u).addScaledVector(_b, 3 * m * u * u).addScaledVector(_t, u * u * u);
+    }
+  }
+  function skin(uE, pole) {
     // referencial inicial: normal apontando para o lado do cotovelo (pole), depois transportado
     _t.subVectors(C[1], C[0]).normalize();
     _n.copy(pole).addScaledVector(_t, -pole.dot(_t));
@@ -261,6 +276,7 @@ export function buildArm() {
     if (_pp.lengthSq() < 1e-6) _pp.set(0, -1, 0);
     _pp.normalize();
     _e.copy(S).addScaledVector(_dir, x).addScaledVector(_pp, h);
+    if (hose && back) { hoseLine(S, _e, W, back); skin(0.5, _pp); return; }
     if (back) {
       _d.subVectors(_e, W).normalize();
       const ang = _d.angleTo(back);
@@ -773,9 +789,10 @@ SPECS.rifle = () => {
   return {
     group: g, type: 'long', reload: 'mag', muzzle, sightY: rdY, adsDist: 0.1, adsFov: 58, flash: 1.3,
     eject: new THREE.Vector3(0.03, 0.045, -0.06),
-    hold: { p: [0.14, -0.14, -0.37], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
+    hold: { p: [0.14, -0.14, -0.33], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.002, -0.34], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    // mão de apoio no começo do guarda-mão (mais à frente o braço esticava até o meio da tela)
+    gripL: { p: [0, -0.002, -0.23], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.1, -0.12],
     parts: { mag, bolt },
   };

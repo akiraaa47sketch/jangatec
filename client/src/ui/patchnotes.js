@@ -8,6 +8,7 @@ export const PATCH_NOTES = [
     id: '0.47', versao: 'v0.47', data: '01/12/2026', titulo: 'Braços de desenho animado',
     destaques: [
       { tag: 'Visual', titulo: 'Luvas e braços novos', texto: 'As mãos viraram **luvas de desenho animado** (3 dedos + polegar, com o punho dobrado da luva) e o braço em 1ª pessoa virou uma **mangueira fina**, no mesmo estilo da pílula. Continuam na **cor das luvas** escolhida e fechando os dedos no cabo de cada arma, na 1ª e na 3ª pessoa.' },
+      { tag: 'Animação', titulo: 'Fim do pulso quebrado', texto: 'Os braços agora são **mangueiras que se curvam** do ombro até a luva e sempre chegam **alinhadas com a mão** — em nenhuma pose (recarga do revólver, mira, golpes) o pulso dobra feio. Na **3ª pessoa** os braços rígidos da pílula viraram a mesma mangueira. Em 1ª pessoa os ombros ficam mais baixos (o braço não passa mais colado na câmera) e a mão de apoio do **rifle** foi para o começo do guarda-mão — acabou o "braço gigante".' },
     ],
     secoes: [],
   },

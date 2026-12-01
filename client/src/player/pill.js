@@ -572,7 +572,8 @@ export function makePill(options = {}) {
   const parts = { body, gloveMat }; // gloveMat: usado no brilho de aviso dos inimigos
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group(); shoulder.position.set(side * (R - 0.03), SEAM_Y - 0.12, 0); body.add(shoulder);
-    shoulder.add(limb([new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.12, -0.15, 0), new THREE.Vector3(side * 0.16, -0.42, 0.02), new THREE.Vector3(side * 0.15, -0.62, 0.04)], limbMat));
+    const arm = limb([new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.12, -0.15, 0), new THREE.Vector3(side * 0.16, -0.42, 0.02), new THREE.Vector3(side * 0.15, -0.62, 0.04)], limbMat);
+    arm.userData.armLimb = true; shoulder.add(arm); // com as mãos 3D vira mangueira dinâmica (pillhands.js)
     const gl = glove(gloveMat); gl.position.set(side * 0.15, -0.84, 0.05); gl.rotation.z = side * 0.1; shoulder.add(gl);
     gl.userData.wrist = new THREE.Vector3(side * 0.15, -0.6, 0.04); // fim do braço: onde entra o pulso da mão 3D
     (parts.gloves || (parts.gloves = {}))[side < 0 ? 'R' : 'L'] = gl;
