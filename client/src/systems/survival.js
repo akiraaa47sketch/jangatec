@@ -103,6 +103,7 @@ export class Survival {
   damage(n, source, kind = null) {
     if (this.G.admin && this.G.admin.god) return; // painel de admin: imortal
     if (this.G.player.dead) return;
+    if (this.G.melee && this.G.melee.cine) return; // cena de finalização: ninguém machuca o jogador
     if (kind === 'bala' && this.armor > 0 && n > 0) { // colete segura parte do tiro
       n -= n * ARMOR.absorb;
       if (this.G.melee && Math.random() < 0.35) this.G.melee.say(this.G.player.body.pos, 'COLETE', '#c8d2a0');

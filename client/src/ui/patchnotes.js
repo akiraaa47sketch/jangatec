@@ -5,6 +5,18 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.51', versao: 'v0.51', data: '01/12/2026', titulo: 'Esgrima pirata e finalizações de cinema',
+    destaques: [
+      { tag: 'Combate', titulo: 'Ritmo de esgrima', texto: 'Acabou o spam: clique **uma vez por golpe, depois que ele acertar**. Martelar o clique deixa você **PRECIPITADO** (o combo quebra e o braço demora). O **anel da mira pisca** no instante certo: clicando **no ritmo** o golpe dá mais dano, atordoa mais e o próximo sai mais rápido — o combo inteiro no ritmo fecha com **TOUCHÉ!** O golpe leve gasta mais fôlego e inimigo derrubado não toma mais crítico.' },
+      { tag: 'Inimigos', titulo: 'EM GUARDA', texto: 'Duelistas, piratas e fantasmas **leem quem martela** e levantam a **guarda de esgrima** (⚔ azul, luvas brilhando): golpe leve de frente é **aparado**. Abra com **chute**, golpe **pesado**, a **pistola** ou atacando de lado — se você esperar, ele avança com uma estocada.' },
+      { tag: 'Armas', titulo: 'Pistola de pederneira', texto: 'Com arma branca, **defenda e clique em atacar** (no celular: **segure DEFENDER e toque ATACAR**): a mão esquerda saca uma **pistola de pederneira** e atira, com fumaça de pólvora negra. Um tiro e 7 s para recarregar; **à queima-roupa** arremessa o inimigo e quebra qualquer guarda.' },
+      { tag: 'Cinema', titulo: 'Finalizações de cinema', texto: 'Postura quebrada + ataque = **cena de cinema**: a câmera sai do corpo e filma de lado em câmera lenta, com **barras pretas**, e você faz uma **estocada que atravessa**, um **giro** ou um **chute para o mar**. O **último inimigo** da luta ganha câmera de morte e, acabada a luta, vem a **saudação de esgrimista**. Em 1ª pessoa a **câmera acompanha a lâmina** em cada golpe. Dá para desligar as cenas em Gráficos.' },
+    ],
+    secoes: [
+      { icone: '⚔', nome: 'Ajustes', itens: ['Removido o ranking de **ESTILO** (D → S) ao lado da mira — e o bônus de dano/fúria que vinha dele. A barra de **FÚRIA** e o aviso da **pistola** continuam.'] },
+    ],
+  },
+  {
     id: '0.50', versao: 'v0.50', data: '01/12/2026', titulo: 'Combate reformulado',
     destaques: [
       { tag: 'Combate', titulo: 'Mais rápido e pesado', texto: 'Combo de **4 golpes** (corte, revés, estocada e um **final que arremessa**), quase sem gastar fôlego. **Todo golpe limpo atordoa** e corta o ataque que o inimigo estava armando. Os inimigos **não seguram mais tudo** na defesa: a guarda **racha** e quebra no 3º golpe seguido. A câmera **acompanha o alvo** durante a luta (bem mais forte no celular) e no celular o **DEFENDER é segurar** (toque rápido = parry).' },

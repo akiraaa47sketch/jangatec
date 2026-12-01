@@ -12,7 +12,7 @@ import { clamp, lerp } from '../core/util.js';
 import { CFG } from '../config.js';
 import { SHELL, REV } from '../systems/combat.js';
 import {
-  MAT, buildHand, buildArm, buildWeapon, buildBandage, buildMedkit, buildShell, buildCartridgeCase, setGloveColor,
+  MAT, buildHand, buildArm, buildWeapon, buildBandage, buildMedkit, buildShell, buildCartridgeCase, setGloveColor, buildFlintlock,
   buildRevolverRound, buildSpeedloader, ROUND,
 } from './viewmodel-parts.js';
 import { SwingTrail } from '../core/trail.js';
@@ -105,6 +105,13 @@ const SWINGS = {
     [0.72, [-0.08, 0.04, -0.32, 0.0, 0.18, 0.05]],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
+  salute: [ // saudação de esgrimista: lâmina em pé diante do rosto, segura um instante e desce num floreio
+    [0, [0, 0, 0, 0, 0, 0]],
+    [0.28, [-0.15, 0.19, 0.08, 1.2, 0.18, 0.12], 'out'],
+    [0.55, [-0.14, 0.2, 0.07, 1.24, 0.14, 0.1]],
+    [0.72, [0.07, -0.13, -0.12, -0.6, -0.55, -0.4], 'snap'],
+    [1, [0, 0, 0, 0, 0, 0]],
+  ],
   riposte: [ // contra-ataque depois do parry: estocada curta e brutal, com giro do pulso
     [0, [0.04, 0.06, 0.06, 0.2, -0.2, -0.3]],
     [0.22, [0.08, 0.05, 0.16, 0.22, -0.2, -0.5], 'out'],
@@ -116,6 +123,20 @@ const SWINGS = {
 // 3º elemento opcional da chave = curva do trecho que CHEGA nela: 'snap' = arranca rápido e freia
 // no fim (o corte: a lâmina chega com velocidade no ponto de impacto), 'in' = vai acelerando (armar).
 const EASE = { snap: (u) => 1 - (1 - u) ** 3, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u) };
+// A CÂMERA acompanha o golpe (1ª pessoa): [inclinação, olhar para cima/baixo, virar] em radianos.
+// Corte da direita para a esquerda inclina e puxa a visão junto com a lâmina; de cima para baixo dá um
+// mergulho no impacto. Bem pouquinho (até ~3°): dá peso sem enjoar.
+const SWING_CAM = {
+  slashA: [[0, [0, 0, 0]], [0.28, [-0.03, 0.012, -0.01], 'out'], [0.5, [0.045, -0.014, 0.018], 'snap'], [0.74, [0.03, -0.01, 0.012], 'out'], [1, [0, 0, 0]]],
+  slashB: [[0, [0, 0, 0]], [0.28, [0.03, 0.012, 0.01], 'out'], [0.5, [-0.045, -0.014, -0.018], 'snap'], [0.74, [-0.03, -0.01, -0.012], 'out'], [1, [0, 0, 0]]],
+  slashShort: [[0, [0, 0, 0]], [0.28, [0.015, 0.006, 0], 'out'], [0.52, [-0.025, -0.008, -0.01], 'snap'], [1, [0, 0, 0]]],
+  overhead: [[0, [0, 0, 0]], [0.3, [0, 0.03, 0], 'out'], [0.52, [0.004, -0.048, 0], 'snap'], [0.76, [0, -0.03, 0], 'out'], [1, [0, 0, 0]]],
+  heavy: [[0, [-0.02, 0.02, -0.01]], [0.16, [-0.035, 0.03, -0.015], 'out'], [0.4, [0.065, -0.045, 0.025], 'snap'], [0.7, [0.04, -0.03, 0.015], 'out'], [1, [0, 0, 0]]],
+  stab: [[0, [0, 0, 0]], [0.3, [0, 0.01, 0], 'out'], [0.48, [0, -0.016, 0], 'snap'], [1, [0, 0, 0]]],
+  riposte: [[0, [0.01, 0.01, 0]], [0.22, [0.015, 0.015, 0], 'out'], [0.42, [-0.025, -0.025, 0], 'snap'], [1, [0, 0, 0]]],
+  parry: [[0, [0, 0, 0]], [0.26, [-0.035, 0.012, -0.012], 'snap'], [1, [0, 0, 0]]],
+  salute: [[0, [0, 0, 0]], [0.28, [0, 0.02, 0], 'out'], [0.55, [0, 0.02, 0]], [0.72, [0.02, -0.02, 0], 'snap'], [1, [0, 0, 0]]],
+};
 function sampleKeys(keys, p) {
   p = clamp(p, 0, 1);
   for (let i = 1; i < keys.length; i++) {
@@ -244,6 +265,11 @@ export class ViewModel {
     this.cylSt = ['L', 'L', 'L', 'L', 'L', 'L']; // o que tem em cada câmara: 'L' bala, 's' estojo vazio, '.' nada
     for (const item of this.heldItems) { item.visible = false; this.hands[1].root.add(item); }
 
+    // pistola de pederneira da mão esquerda (corpo a corpo): só aparece no tiro
+    this.flint = buildFlintlock();
+    this.flintRoot = new THREE.Group(); this.flintRoot.rotation.order = 'YXZ'; this.flintRoot.visible = false;
+    this.flintRoot.add(this.flint.group); this.group.add(this.flintRoot);
+
     this.cases = []; // cartuchos ejetados
     this.shownId = undefined;
     this.spec = null;
@@ -306,6 +332,8 @@ export class ViewModel {
     this.kickT = 0; this.kickDur = dur;
     this.springs.kickRx.kick(-1.2);
   }
+  // tiro da pederneira: tranco seco da câmera e da mão esquerda
+  onPistol() { const s = this.springs; s.shake.kick(-1.2); s.shakeR.kick((Math.random() - 0.5) * 1.2); s.punchPitch.kick(0.8); }
   onClash() { this.springs.kickZ.kick(3.5); this.springs.kickRx.kick(4); this.springs.shakeR.kick((Math.random() - 0.5) * 3); }
   // Acerto: a arma "trava" no alvo e a câmera dá um tranco NA DIREÇÃO do corte (corte para a esquerda
   // puxa a visão para a esquerda, de cima para baixo puxa para baixo). power: 1 leve … 2.5 pesado/riposta
@@ -625,6 +653,15 @@ export class ViewModel {
       const full = mel.charging && mel.holdT >= 0.7, amp = (0.0015 + (full ? 0.005 : 0)) * e; // tremor de força
       P[0] += (Math.random() - 0.5) * amp; P[1] += (Math.random() - 0.5) * amp; R[2] += (Math.random() - 0.5) * amp * 4;
     }
+    // pistola de pederneira: a espada abre para a direita enquanto a mão esquerda sobe e atira
+    const pa = this.G.melee && this.G.melee.pistolAnim, pistolOn = !!(pa && spec && spec.type === 'melee');
+    let pUp = 0, pRec = 0;
+    if (pistolOn) {
+      const u = pa.t / pa.dur, rz = (pa.raise || 0.16) / pa.dur;
+      pUp = u < rz ? smooth(u / rz) : u < 0.62 ? 1 : 1 - smooth((u - 0.62) / 0.38);
+      pRec = u > rz ? Math.exp(-(u - rz) * 16) : 0;
+      P[0] += 0.05 * pUp; P[1] -= 0.04 * pUp; R[2] -= 0.35 * pUp; R[1] -= 0.15 * pUp;
+    }
     this.weaponRoot.position.set(P[0], P[1], P[2]);
     this.weaponRoot.rotation.set(R[0], R[1], R[2]);
 
@@ -700,6 +737,21 @@ export class ViewModel {
       hands[1].q = eulerQ(mirrorEuler(REST_R.r)).multiply(eulerQ([0, sw[4] * 0.3, sw[5] * -0.4]));
       hands[1].c = [0.5, 0.5, 0.5, 0.5];
     }
+    // pederneira: a mão esquerda sai da pose livre e segura a pistola (que sobe, dispara e desce)
+    if (pistolOn) {
+      const fp = lerpArr([-0.2, -0.42, -0.24], [-0.11, -0.115, -0.44], pUp), fr = lerpArr([-1.1, 0.2, 0.4], [0.03, -0.05, 0], pUp);
+      this.flintRoot.position.set(fp[0], fp[1] + pRec * 0.025, fp[2] + pRec * 0.06);
+      this.flintRoot.rotation.set(fr[0] + pRec * 0.5, fr[1], fr[2]);
+      this.flintRoot.visible = pUp > 0.02; this.flintRoot.updateMatrixWorld(true);
+      const gr = this.flint.grip, q = eulerQ(gr.r), h = this.hands[1], ho = h.gripOff ? [-h.gripOff[0], h.gripOff[1], h.gripOff[2]] : [0, 0.03, 0.07];
+      const hp = V(...ho).applyQuaternion(q).add(V(...gr.p)).applyMatrix4(this.flintRoot.matrixWorld), hq = this.flintRoot.quaternion.clone().multiply(q);
+      const kk = clamp(pUp * 3, 0, 1);
+      hands[1].p = (hands[1].p ? hands[1].p.clone() : hp.clone()).lerp(hp, kk);
+      hands[1].q = (hands[1].q ? hands[1].q.clone() : hq.clone()).slerp(hq, kk);
+      if (kk > 0.5) { hands[1].c = [gr.idx, gr.c, gr.c, gr.c]; hands[1].t = gr.th.slice(); }
+      this.flint.flash.visible = pa.t > (pa.raise || 0.16) && pa.t < (pa.raise || 0.16) + 0.06;
+      if (this.flint.flash.visible) { this.flint.flash.scale.setScalar(0.8 + Math.random() * 0.5); this.flint.flash.rotation.y = Math.random() * 6.28; }
+    } else this.flintRoot.visible = false;
     // mão livre no corpo a corpo durante a recarga não existe; guardado por reload só p/ armas de fogo.
 
     // ---- overrides ----
@@ -738,6 +790,11 @@ export class ViewModel {
     this.camOff.roll = Math.sin(bp) * 0.006 * this.bobAmp * (1 - adsEff * 0.8) * bobK + shakeR * 0.03 * shk;
     this.camOff.pitch = shake * 0.02 * shk + land * 0.02 * bobK + pPitch * 0.035 * shk;
     this.camOff.yaw = pYaw * 0.03 * shk;
+    // a câmera acompanha o golpe (inclina/mergulha junto com a lâmina)
+    if (swingP >= 0 && spec && spec.type === 'melee' && SWING_CAM[this.swingStyle]) {
+      const v = sampleKeys(SWING_CAM[this.swingStyle], swingP);
+      this.camOff.roll += v[0] * shk; this.camOff.pitch += v[1] * shk; this.camOff.yaw += v[2] * shk;
+    }
     if (this.swimCam) { this.camOff.y += this.swimCam.y; this.camOff.pitch += this.swimCam.pitch; this.camOff.roll += this.swimCam.roll; }
     const baseFov = camSet.fov1p + 5 * this.sprint;
     this.fovTarget = spec && spec.type !== 'melee' ? lerp(baseFov, spec.adsFov, adsEff) : baseFov;
@@ -1201,7 +1258,7 @@ export class ViewModel {
 
   // ---------- desenho ----------
   render(renderer) {
-    if (!this.active || this.G.player.dead || (this.G.naval && this.G.naval.manning)) return;
+    if (!this.active || this.G.player.dead || (this.G.naval && this.G.naval.manning) || (this.G.melee && this.G.melee.cine)) return; // cena de cinema: sem braços na tela
     const r = renderer;
     r.autoClear = false;
     r.clearDepth();

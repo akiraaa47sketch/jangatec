@@ -341,7 +341,7 @@ export class Player {
       this.mesh.rotation.y = this.yaw;
     }
     this.mesh.rotation.x = this.dead ? -Math.PI / 2 : 0;
-    this.mesh.visible = !(this.firstPerson && G.started) || !!(G.naval && G.naval.manning); // só o dono não vê o próprio corpo
+    this.mesh.visible = !(this.firstPerson && G.started) || !!(G.naval && G.naval.manning) || !!(G.melee && G.melee.cine); // só o dono não vê o próprio corpo (menos na cena de cinema)
     if (this.chestMount) this.chestMount.visible = G.combat.weaponId === 'banjo' && !G.combat.buildMode;
     let pose = this.swimming ? 'swim' : G.combat.aiming ? 'aim' : 'walk';
     let progress = 0;
@@ -367,6 +367,7 @@ export class Player {
         if (this.downed && !this.swimming) pose = 'crawl';
         else if (m.dodge) { pose = m.dodge.anim; progress = m.dodge.t / 0.34; this.pillVisual.children[0].userData.rollDir = m.dodge.dir; }
         else if (m.parryAnim) { pose = 'parry'; progress = m.parryAnim.t / m.parryAnim.dur; }
+        else if (m.pistolAnim) { pose = 'pistolL'; progress = m.pistolAnim.t / m.pistolAnim.dur; } // pederneira (mesmo defendendo)
         else if (m.stunT > 0) pose = 'stagger';
         else if (m.blocking) { pose = 'guard'; progress = m.blockHit ? 1 - m.blockHit.t / m.blockHit.dur : 0; } // progress = tranco ao bloquear
         else if (m.charging) { pose = 'charge'; progress = Math.min(1, m.holdT / 0.7); }
@@ -474,6 +475,7 @@ export class Player {
       xh.classList.toggle('melee', !!(tp && w && w.melee));
       if (tp) xh.style.setProperty('--s', (1 + (this.G.combat.bloom || 0) * 0.9 - (this.aimBlend || 0) * 0.3).toFixed(3));
     }
+    if (this.G.melee && this.G.melee.cine && this.G.melee.cineCamera(this.G.camera)) return; // finalização: câmera de cinema
     if (this.G.naval && this.G.naval.manning && this.G.naval.updateCamera(this.G.camera, dt, t)) return;
     if (this.firstPerson) { this.updateFirstPersonCamera(dt, t); return; }
     const G = this.G, cam = G.camera, aiming = G.combat.aiming;

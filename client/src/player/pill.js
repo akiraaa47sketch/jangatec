@@ -867,6 +867,20 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.armR.rotation.set(-1.6 - 0.5 * sweep, -1.1 * sweep + 0.6 * (1 - sweep), -0.3 - 1.0 * sweep); p.armL.rotation.set(-1.2 + 0.4 * sweep, 0.5, 0.7 + 0.3 * sweep);
     p.body.rotation.set(-0.12 * sweep + 0.2 * lean, 0.6 * sweep, 0.1 * sweep); p.body.position.z = -0.12 * sweep + 0.1 * lean;
     p.legL.rotation.set(-0.4 * lean, 0, 0.12); p.legR.rotation.set(0.35 * (sweep + lean) * 0.6, 0, -0.12);
+  } else if (pose === 'pistolL') { // pistola de pederneira na mão esquerda: estica o braço, atira (tranco) e abaixa
+    const u = Math.min(1, progress), up = u < 0.23 ? smooth01(u / 0.23) : u < 0.62 ? 1 : 1 - smooth01((u - 0.62) / 0.38);
+    const kk = u > 0.23 ? Math.exp(-(u - 0.23) * 18) : 0;
+    p.armL.rotation.set(-1.55 * up - kk * 0.55 - (ud.aimPitch || 0) * up, -0.12 * up, 0.08);
+    p.armR.rotation.set(-0.45, 0.25, -0.5 * up - 0.1);
+    p.body.rotation.set(-0.06 * kk, 0, 0); p.body.position.z = -0.06 * kk;
+    p.legL.rotation.x *= 0.5; p.legR.rotation.x *= 0.5;
+  } else if (pose === 'salute') { // saudação de esgrimista: espada em pé diante do rosto, segura e desce num floreio
+    const u = Math.min(1, progress), up = u < 0.28 ? smooth01(u / 0.28) : u < 0.55 ? 1 : 1 - smooth01((u - 0.55) / 0.2);
+    const fl = u < 0.55 ? 0 : u < 0.72 ? smooth01((u - 0.55) / 0.17) : 1 - smooth01((u - 0.72) / 0.28);
+    p.armR.rotation.set(-1.95 * up - 0.55 * fl, 0.55 * up - 0.35 * fl, -0.15 * up + 0.55 * fl);
+    p.armL.rotation.set(0.15, 0, 0.3 + 0.1 * up);
+    p.body.rotation.set(-0.06 * up + 0.08 * fl, 0.08 * up - 0.12 * fl, 0);
+    p.legL.rotation.x *= 0.3; p.legR.rotation.x *= 0.3;
   } else if (pose === 'roll') { // cambalhota (esquiva para frente/trás)
     const a = smooth01(progress), dir = ud.rollDir || 1;
     p.body.rotation.set(dir * a * Math.PI * 2, 0, 0);
