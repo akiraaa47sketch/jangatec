@@ -201,6 +201,7 @@ export function buildArm() {
   mesh.frustumCulled = false;
   root.add(mesh);
   const C = Array.from({ length: ARM_LEN + 1 }, () => new THREE.Vector3());
+  let hose = 0; // > 0: braço de mangueira (desenho animado), raio constante do ombro ao pulso
 
   // linha central: reta ombro→A, curva (Bézier quadrática A–cotovelo–B), reta B→pulso
   function centerline(S, E, W) {
@@ -232,7 +233,7 @@ export function buildArm() {
       _pt.subVectors(next, prev).normalize();
       _n.addScaledVector(_pt, -_n.dot(_pt)).normalize(); // transporte paralelo (sem torção)
       _bn.crossVectors(_pt, _n);
-      const rad = armRadius(i / ARM_LEN, uE), c = C[i];
+      const rad = hose ? hose * (1.06 - 0.06 * i / ARM_LEN) : armRadius(i / ARM_LEN, uE), c = C[i];
       for (let j = 0; j <= ARM_RAD; j++) {
         const ang = (j / ARM_RAD) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
         const nx = _n.x * cs + _bn.x * sn, ny = _n.y * cs + _bn.y * sn, nz = _n.z * cs + _bn.z * sn;
@@ -275,7 +276,7 @@ export function buildArm() {
     _bn.copy(W).addScaledVector(_d, 0.02);
     deform(S, _e, _bn, _pp);
   }
-  return { root, solve };
+  return { root, solve, setHose(r) { hose = r || 0; } };
 }
 
 // ---------- armas ----------

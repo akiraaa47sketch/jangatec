@@ -69,10 +69,10 @@ export function buildRealHand(mirror = false, gloveMat = null, lod = 'fp') {
   if (mirror) inner.scale.x = -1.06;
   root.add(inner);
   const bones = {};
-  let skin = null, cuffR = 0.03;
+  let skin = null, cuffR = 0.03, armR = 0;
   inner.traverse((o) => {
     if (o.isBone) { bones[o.name] = o; o.userData.q0 = o.quaternion.clone(); o.userData.rest = o.userData.bend || 0; }
-    if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; skin = o; if (o.userData.cuffR) cuffR = o.userData.cuffR; }
+    if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; skin = o; if (o.userData.cuffR) cuffR = o.userData.cuffR; if (o.userData.armR) armR = o.userData.armR; }
   });
   // luva: o mesmo formato da mão, na cor das luvas da pílula, com o relevo (rugas) do modelo
   if (skin && gloveMat) {
@@ -104,5 +104,5 @@ export function buildRealHand(mirror = false, gloveMat = null, lod = 'fp') {
     gripOff = [-hole.x, -hole.y, -hole.z];
   }
   setPose([0.3, 0.3, 0.3, 0.3], [0.5, -0.2, 0.3]);
-  return { root, setPose, real: true, gripOff };
+  return { root, setPose, real: true, gripOff, armR: armR * 1.06 }; // armR: luva de desenho → braço de mangueira com esse raio
 }

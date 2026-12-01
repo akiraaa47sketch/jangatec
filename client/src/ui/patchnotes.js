@@ -5,6 +5,13 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.47', versao: 'v0.47', data: '01/12/2026', titulo: 'Braços de desenho animado',
+    destaques: [
+      { tag: 'Visual', titulo: 'Luvas e braços novos', texto: 'As mãos viraram **luvas de desenho animado** (3 dedos + polegar, com o punho dobrado da luva) e o braço em 1ª pessoa virou uma **mangueira fina**, no mesmo estilo da pílula. Continuam na **cor das luvas** escolhida e fechando os dedos no cabo de cada arma, na 1ª e na 3ª pessoa.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.46', versao: 'v0.46', data: '01/12/2026', titulo: 'Revólver com tambor de verdade',
     destaques: [
       { tag: 'Armas', titulo: 'Tambor novo', texto: 'O tambor do revólver foi **modelado de novo**: 6 câmaras furadas, estrias, estrela extratora, vareta e o braço que o faz **abrir para o lado**. Dá para ver **cada bala** (e os estojos vazios) dentro dele, e ele **gira uma câmara** a cada tiro.' },

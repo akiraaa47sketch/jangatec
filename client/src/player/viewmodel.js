@@ -1172,6 +1172,7 @@ export class ViewModel {
       nh.root.position.copy(old.root.position); nh.root.quaternion.copy(old.root.quaternion);
       this.group.remove(old.root); this.group.add(nh.root);
       this.hands[i] = nh;
+      this.arms[i].setHose(nh.armR); // luva de desenho: braço vira mangueira fina do mesmo raio do modelo
     }
   }
   setGloveColor(pill) {
