@@ -25,6 +25,7 @@ Regra: **leituras de input (`mouse.dx`, `hit()`) só valem até `endFrame`** —
 | Loot por região/caixa | `systems/loot.js` → `LOOT_CONFIG`, `WORLD_LOOT_PARAMS` |
 | Modelo/pose de arma em 1ª pessoa | `player/viewmodel-parts.js` → `SPECS.<id>` (hold, gripR/gripL, ads, muzzle, parts) |
 | Animação 1ª pessoa (recarga, golpe, bob, sprint, nado…) | `player/viewmodel.js` (`reloadPose/reloadHand`, `SWINGS`, `applyOverrides`) |
+| Revólver: tambor, bala a bala / speedloader | modelo `buildCylinder` em `viewmodel-parts.js`; tempos `REV` + planos em `combat.js` (`startReload`); animação `revTimeline`/`revHand`/`updateCylinder` em `viewmodel.js` (debug: `debug.revMode = 'single'\|'speed'`, `debug.revN`) |
 | Câmera 1ª/3ª pessoa, mira, FOV | `player/player.js` → `updateFirstPersonCamera` / `updateCamera` |
 | Movimento, pulo, parkour (mantle) | `player/player.js` → `update`, `tryMantle` |
 | Modelo 3ª pessoa / animações Mixamo | `player/castaway.js`, `player/model.js` (placeholder + remotos) |

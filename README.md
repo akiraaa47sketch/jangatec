@@ -196,7 +196,12 @@ cada um sai diferente (força, velocidade, tamanho, lado e sentido de giro sorte
 - **Revólver em 3D** (`client/public/models/revolver.glb`): modelo do Tripo com texturas PBR (madeira entalhada,
   latão, metal oxidado), ~1,9 mi → ~30 mil triângulos, **tambor separado** detectado automaticamente
   (`tools/process-revolver.mjs`), que gira e abre para o lado na recarga, e red dot sobre a armação.
-- **Mãos 3D em 1ª pessoa** (`client/public/models/mao.glb`): modelo do Tripo com textura PBR (pele, normal e
+- **Luvas de desenho** (`client/public/models/mao.glb` e `mao_3p.glb`, desde a v0.47): modelo do Tripo com dois
+  braços-mangueira e luvas de 3 dedos + polegar, **rigado automaticamente** por `tools/rig-cartoon-hand.mjs`
+  (corta o braço acima do punho da luva, acha os dedos — mesmo dobrados e colados — pela distância geodésica
+  a partir do pulso, cria os 12 ossos e os pesos; `node rig-cartoon-hand.mjs braços.glb mao.glb 14000`, e
+  `2500` para a versão da 3ª pessoa). O braço da 1ª pessoa vira mangueira com o raio do modelo (`extras.armR`).
+- **Mãos 3D em 1ª pessoa** (antiga, substituída pelas luvas acima) (`client/public/models/mao.glb`): modelo do Tripo com textura PBR (pele, normal e
   metal/aspereza), reduzido de ~1,9 mi para ~15 mil triângulos e com **rig automático** (`tools/rig-hand.mjs`):
   detecta a mão direita, a orientação, os 4 dedos e o polegar, cria 15 ossos e os pesos de pele. Usa a mesma
   API das mãos procedurais (`setPose`), então as armas continuam fechando os dedos no cabo/gatilho. A mão
