@@ -19,6 +19,7 @@ import { makeWarship, drawShipHp, shipHalfWidth, SHIP } from '../world/navalmode
 import { PIECES } from '../boat/pieces.js';
 import { keyOf } from '../core/keybinds.js';
 import { sfx } from '../core/sfx.js';
+import { CREW } from './enemies.js';
 
 export const NAVAL = {
   first: [90, 180],           // s (com canhão instalado e mar cheio) até a 1ª batalha
@@ -31,6 +32,10 @@ export const NAVAL = {
   maxDuration: 330,           // depois disso os navios restantes fogem
   crewSink: 12,               // s até o navio afundar depois que a tripulação inteira morre
 };
+// Abordagem pelo JOGADOR: da jangada, olhando para um navio a até `range` m, [E] lança o gancho e você
+// atravessa pela corda até o convés. Lá: mate a tripulação (o navio afunda sozinho) ou acenda o
+// BARRIL DE PÓLVORA da proa — `fuse` s depois ele explode e o navio vai a pique. [E] na amurada volta.
+export const BOARD = { range: 60, minDist: 6, speed: 17, fuse: 6, blastR: 9, blastDmg: 75, keg: { x: 0, z: 5.3 } };
 export const GHOST = { hpMult: 1.9, ballMult: 0.35 };
 // OS TWINS (fim de jogo, a caminho do abrigo): dois navios lendários que tentam CERCAR a jangada —
 // cada um vai para um lado oposto dela e, quando os dois estão em posição, disparam bordadas juntos.
@@ -557,6 +562,16 @@ export class Naval {
     // "ilha" do convés para a tripulação lutar quando alguém invade o navio
     s.deckIsl = { id: `${s.id}-deck`, x: s.x, z: s.z, R: 9.6, rooms: [], enemies: [], minY: s.y - 4, set: s.set, diff: s.diff || 0 };
     s.deckZone = { x: s.x, z: s.z, yaw: s.yaw, hw: hw - 0.55, hd: L / 2 - 1.3 };
+    if (!s.twin) { // barril de pólvora na proa (abordagem: acender e fugir)
+      const keg = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.9 }), band = new THREE.MeshStandardMaterial({ color: 0x9a1b16, roughness: 0.6 });
+      for (const [x, z, sc] of [[-0.35, 0, 1], [0.35, 0.05, 1], [0, -0.45, 0.85]]) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * sc, 0.3 * sc, 0.7 * sc, 14), wood); b.position.set(x, 0.35 * sc, z);
+        const r = new THREE.Mesh(new THREE.CylinderGeometry(0.315 * sc, 0.315 * sc, 0.09, 14), band); r.position.y = 0.35 * sc; b.add(r.clone()); r.position.y = 0; b.add(r);
+        keg.add(b);
+      }
+      keg.position.set(BOARD.keg.x, deck, BOARD.keg.z); s.mesh.add(keg); s.kegMesh = keg;
+      items.push(box(BOARD.keg.x, deck + 0.35, BOARD.keg.z - 0.15, 0.7, 0.35, 0.55));
+    }
     s.prev = null;
   }
   // visual dos Twins: velas tingidas brilhando, casco escurecido com friso, lanternas acesas e nome
@@ -651,6 +666,12 @@ export class Naval {
     this._shipHitFx(s, point);
     // tripulação atordoada e o capitão manobra para sair da mira (zigue-zague por uns segundos)
     s.fireCd = Math.max(s.fireCd, 0) + 1.4; s.evadeT = 3.5 + Math.random() * 1.5; s.phase += 1.5 + Math.random() * 2;
+    // o tranco derruba quem está perto do acerto (e às vezes alguém do outro lado)
+    for (const e of this.G.enemies.list) {
+      if (e.ship !== s || e.state !== 'gunner') continue;
+      const near = point ? Math.hypot(e.body.pos.x - point.x, e.body.pos.z - point.z) < 5 : false;
+      if (near || Math.random() < 0.25) e.staggerT = 0.6;
+    }
     if (s.hp <= 0) this._sinkShip(s, false);
     this._sendShips();
   }
@@ -667,6 +688,7 @@ export class Naval {
   _crewCheck(s, dt) {
     if (s.twin || s.sinkT > 0 || !(s.gunned || s.spawned)) return;
     if (this.G.enemies.list.some((e) => e.ship === s && e.state !== 'dead')) { s.doomT = null; return; }
+    if (s.doomT == null) { s.boarded = s.boarded || !!s.alert; this.G.hud.msg(s.alert ? '☠ Tripulação derrotada! O navio vai a pique em instantes — volte para a jangada' : 'Tripulação abatida — o navio está à deriva e vai afundar'); }
     s.doomT = (s.doomT ?? NAVAL.crewSink) - dt;
     if (s.doomT <= 0.001) this._sinkShip(s);
   }
@@ -775,6 +797,7 @@ export class Naval {
       if (!s.landed) { s.landed = true; G.enemies.spawnDisembark(s); }
     } else if (!dry && s.stranded && sea.level > G.world.seabedHeight(s.x, s.z) + 1.2) s.stranded = false; // água voltou: desencalha
     if (s.stranded) return;
+    { const [flx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw); s.facing = flx > 0 ? 1 : -1; } // bordo virado para a jangada (a tripulação vai para lá)
     let tx, tz;
     // abordagem: encosta DE LADO, com o casco a ~2 m da borda da jangada (não passa por cima dela)
     if (s.boarder) s.R = Math.max(3, boat.set.radius * 0.88) + SHIP.W / 2 + 2.2;
@@ -814,10 +837,18 @@ export class Naval {
     if (manned && !s.retreat && s.fireCd <= 0 && bd < NAVAL.ship.range && G.startup.departed && !(s.boarder && bd < 26)) { // abordagem: para de atirar ao encostar
       const n = [...this.ships.values()].filter((x) => x.sinkT <= 0).length;
       s.fireCd = between(NAVAL.ship.fireCd) * (n > 1 ? 1.35 : 1) * (s.boarder ? 0.85 : 1);
-      const [lx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw);
-      const ports = lx > 0 ? s.data.ports.left : s.data.ports.right;
+      const ports = s.facing > 0 ? s.data.ports.left : s.data.ports.right;
       const salvo = 1 + (Math.random() < 0.35 + s.diff * 0.1 ? 1 : 0);
-      for (let k = 0; k < salvo; k++) this._shipFire(s, ports[(Math.random() * ports.length) | 0], k * 0.18);
+      if (s.gunned) {
+        // só atira pela portinhola que tem um artilheiro PRONTO (andou até o canhão e socou a pólvora):
+        // matar os artilheiros de longe ou invadir o navio cala os canhões de verdade
+        const ready = G.enemies.list.filter((e) => e.ship === s && e.state === 'gunner' && e.role === 'gun' && e.gunReady && e.gunSide === s.facing);
+        if (!ready.length) s.fireCd = 0.6;
+        ready.sort(() => Math.random() - 0.5).slice(0, salvo).forEach((e, k) => {
+          e.gunReady = false; e.reloadT = between(CREW.reload);
+          this._shipFire(s, ports[e.slot % ports.length], k * 0.18);
+        });
+      } else for (let k = 0; k < salvo; k++) this._shipFire(s, ports[(Math.random() * ports.length) | 0], k * 0.18);
     }
   }
   // ---------- Twins (host) ----------
@@ -1002,11 +1033,13 @@ export class Naval {
       loots.forEach((loot, i) => { const a = Math.random() * 6.28, d = 3 + Math.random() * 5; this._spawnCrate({ id: `crate-${s.id}-${i}`, x: s.x + Math.cos(a) * d, z: s.z + Math.sin(a) * d, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, loot }); });
       this._sendCrates(); return;
     }
-    const n = 2 + (Math.random() < 0.4 ? 1 : 0), diff = s.diff || 0;
+    // navio abordado (tomado na espada ou explodido no paiol): o porão fica para você — 2 caixotes a mais
+    const n = 2 + (Math.random() < 0.4 ? 1 : 0) + (s.boarded ? 2 : 0), diff = s.diff || 0;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, d = 3 + Math.random() * 5;
       const loot = i === 0
         ? { metal: 2 + ((Math.random() * 3) | 0), municao: 8 + diff * 2, bandagem: 1 }
+        : i >= n - 2 && s.boarded ? (Math.random() < 0.5 ? { metal: 4, municao: 14, kit: 1 } : (Math.random() < 0.2 ? { cartucho: 8, bandagem: 2, canhao: 1 } : { cartucho: 8, bandagem: 2 }))
         : Math.random() < 0.5 ? { cartucho: 4, barra_proteina: 1, chocolate: 1 } : { kit: 1, municao: 6, energetico: 1 };
       this._spawnCrate({ id: `crate-${s.id}-${i}`, x: s.x + Math.cos(a) * d, z: s.z + Math.sin(a) * d, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, loot });
     }
@@ -1078,6 +1111,118 @@ export class Naval {
     if (host && this.crates.size) { this.crateAcc += dt; if (this.crateAcc > 0.25) { this.crateAcc = 0; this._sendCrates(); } }
   }
 
+  // ---------- abordagem pelo jogador (gancho) e barril de pólvora ----------
+  // navio para onde o jogador (na jangada) está olhando, ao alcance do gancho
+  boardTarget() {
+    const G = this.G, pl = G.player, p = pl.body.pos;
+    if (this.zip || !pl.aboard || pl.swimming || !this.ships.size) return null;
+    const [fx, fz] = pl.forward();
+    let best = null, bd = Infinity;
+    for (const s of this.ships.values()) {
+      if (s.sinkT > 0 || s.twin) continue;
+      const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
+      if (d > BOARD.range || d < BOARD.minDist || (dx * fx + dz * fz) / d < 0.8) continue;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+  shipUnder(p) { for (const s of this.ships.values()) if (s.sinkT <= 0 && this.onShip(s, p)) return s; return null; }
+  // em cima de um navio, com a jangada ao alcance do gancho para voltar
+  zipBackFrom() {
+    const G = this.G, s = this.zip ? null : this.shipUnder(G.player.body.pos);
+    return s && Math.hypot(G.boat.x - s.x, G.boat.z - s.z) < BOARD.range + 12 ? s : null;
+  }
+  // barril de pólvora ao alcance (no convés do navio)
+  kegNear(p) {
+    const s = this.shipUnder(p); if (!s || !s.kegMesh || s.fuseT > 0) return null;
+    const [lx, lz] = rot(p.x - s.x, p.z - s.z, -s.yaw);
+    return Math.hypot(lx - BOARD.keg.x, lz - BOARD.keg.z) < 2 ? s : null;
+  }
+  startZip(s) { // da jangada para o navio
+    const G = this.G, p = G.player.body.pos, [lx] = rot(p.x - s.x, p.z - s.z, -s.yaw);
+    this.raftDy = p.y - G.boat.set.y;
+    this._beginZip({ kind: 'ship', s, lx: (Math.sign(lx) || 1) * 1.1, lz: 0.4 });
+    if (G.hud.banner) G.hud.banner('ABORDAGEM!', 'Mate a tripulação ou acenda o barril de pólvora da proa e volte para a jangada.', 'pirate', 5);
+  }
+  startZipBack(s) { // do navio de volta para a jangada (perto do mastro, do lado do navio)
+    const G = this.G, boat = G.boat, [mx, mz] = boat.mastWorld();
+    const [ml, mlz] = boat.toLocal(mx, mz), [sl, slz] = boat.toLocal(s.x, s.z), d = Math.hypot(sl - ml, slz - mlz) || 1;
+    this._beginZip({ kind: 'raft', lx: ml + (sl - ml) / d * 1.6, lz: mlz + (slz - mlz) / d * 1.6 });
+  }
+  _beginZip(z) {
+    const G = this.G, b = G.player.body;
+    z.from = b.pos.clone(); z.t = 0;
+    const end = this._zipEnd(z, new THREE.Vector3()), D = end.distanceTo(z.from);
+    z.dur = clamp(D / BOARD.speed, 0.7, 3); z.arc = 1.5 + D * 0.08;
+    this.zip = z;
+    if (!this.rope) {
+      this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x8a6e45 }));
+      this.rope.frustumCulled = false; G.scene.add(this.rope);
+    }
+    sfx.click(z.from, 0.5);
+  }
+  _zipEnd(z, out) {
+    const G = this.G;
+    if (z.kind === 'ship') { const s = z.s, [wx, wz] = rot(z.lx, z.lz, s.yaw); return out.set(s.x + wx, s.set.y + SHIP.deck + 0.12, s.z + wz); }
+    const [wx, wz] = G.boat.toWorld(z.lx, z.lz);
+    return out.set(wx, G.boat.set.y + Math.max(0.3, this.raftDy ?? 0.6) + 0.15, wz);
+  }
+  // atravessando pela corda (chamado pelo player.update no lugar do movimento normal)
+  holdZip(b, dt) {
+    const G = this.G, z = this.zip, pl = G.player;
+    if (pl.dead || pl.downed || (z.kind === 'ship' && z.s.sinkT > 0 && z.t < z.dur * 0.3)) { this._endZip(false); return; }
+    z.t += dt;
+    const u = Math.min(1, z.t / z.dur), end = this._zipEnd(z, _w);
+    b.pos.lerpVectors(z.from, end, u); b.pos.y += Math.sin(u * Math.PI) * z.arc;
+    b.vel.set(0, 0, 0); b.grounded = false;
+    pl.yaw = Math.atan2(end.x - z.from.x, end.z - z.from.z);
+    const pos = this.rope.geometry.attributes.position;
+    pos.setXYZ(0, end.x, end.y + 0.6, end.z); pos.setXYZ(1, b.pos.x, b.pos.y + 1.5, b.pos.z); pos.needsUpdate = true;
+    this.rope.visible = true;
+    if (u >= 1) { b.pos.copy(end); b.vel.set((end.x - z.from.x) * 0.05, 0, (end.z - z.from.z) * 0.05); this._endZip(true); }
+  }
+  _endZip(arrived) {
+    const z = this.zip; this.zip = null;
+    if (this.rope) this.rope.visible = false;
+    if (arrived && z.kind === 'ship') this.G.hud.msg(`No convés! [${keyOf('interact')}] no barril de pólvora da proa acende o pavio · [${keyOf('interact')}] na amurada volta para a jangada`);
+  }
+  lightFuse(s) {
+    const G = this.G;
+    if (!s || s.fuseT > 0) return;
+    s.fuseT = BOARD.fuse;
+    G.hud.msg(`🔥 Pavio aceso! ${BOARD.fuse} segundos — saia do navio!`);
+    if (G.hud.banner) G.hud.banner('PAVIO ACESO', 'Volte para a jangada com o gancho ou pule no mar!', 'storm', 3);
+    G.net.send({ t: 'naval', k: 'fuse', id: s.id });
+  }
+  _updateFuses(dt) {
+    const G = this.G;
+    for (const s of this.ships.values()) {
+      if (!(s.fuseT > 0)) continue;
+      s.fuseT -= dt;
+      s.mesh.updateWorldMatrix(true, false);
+      const kp = _v.set(BOARD.keg.x, SHIP.deck + 0.8, BOARD.keg.z).applyMatrix4(s.mesh.matrixWorld);
+      for (let i = 0; i < 3; i++) this.flames.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2, 0.3, 0.35, 4);
+      if (Math.random() < dt * 8) sfx.click(kp, 1.4);
+      if (s.fuseT > 0) continue;
+      s.fuseT = 0; s.boarded = true;
+      if (s.kegMesh) s.kegMesh.visible = false;
+      this.boom.spawn(kp, 2.6); sfx.explosion(kp, 2);
+      for (let i = 0; i < 40; i++) this.smoke.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 8, 2 + Math.random() * 5, (Math.random() - 0.5) * 8, 3.5, 2.2, -0.2, 2.5);
+      for (let i = 0; i < 30; i++) this.splinters.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 14, 4 + Math.random() * 8, (Math.random() - 0.5) * 14, 2, 0.25, 9.8);
+      const pl = G.player, pp = pl.body.pos, d = pp.distanceTo(kp);
+      if (!pl.dead && d < BOARD.blastR) {
+        G.survival.damage(BOARD.blastDmg * (1 - 0.7 * d / BOARD.blastR), 'Barril de pólvora');
+        const k = 9 / Math.max(1, d); pl.body.vel.set((pp.x - kp.x) * k, 7, (pp.z - kp.z) * k); pl.body.grounded = false;
+      }
+      G.events.shake = Math.max(G.events.shake, 1);
+      if (this._isHost()) {
+        for (const e of G.enemies.list) if (e.ship === s && e.state !== 'dead' && e.body.pos.distanceTo(kp) < BOARD.blastR) G.enemies.damage(e, 9999);
+        this._sinkShip(s);
+      }
+      G.hud.msg('💥 O paiol explodiu — o navio está indo a pique!');
+    }
+  }
+
   // ---------- rede ----------
   receive(m) {
     if (m.k === 'tower') { if (this.G.siege) this.G.siege.receive(m); return; }
@@ -1093,6 +1238,11 @@ export class Naval {
       case 'aim': { const piece = G.boat.pieces.get(m.id); if (piece && this.manning !== m.id) this._setAim(piece, +m.y || 0, +m.e || 0); break; }
       case 'repair': if (this._isHost() && typeof m.id === 'string') this._applyRepair(m.id); break;
       case 'php': if (typeof m.id === 'string' && Number.isFinite(m.hp)) this.setPieceHp(m.id, m.hp); break;
+      case 'fuse': { // pavio aceso por alguém: o host repassa para os outros
+        const sh = this.ships.get(m.id);
+        if (sh && !(sh.fuseT > 0)) { sh.fuseT = BOARD.fuse; G.hud.msg('🔥 Um aliado acendeu o barril de pólvora de um navio!'); if (this._isHost()) G.net.send({ t: 'naval', k: 'fuse', id: m.id }); }
+        break;
+      }
       case 'sunk': { const s = this.ships.get(m.id); if (s && s.sinkT <= 0) { s.sinkT = 0.01; s.hp = 0; drawShipHp(s.data, 0); } this._onSunk(s); break; }
       case 'crates': if (!this._isHost()) this._applyCrates(m.c || []); break;
       case 'take': if (this._isHost() && typeof m.id === 'string') this._giveCrate(m.id, m.from); break;
@@ -1165,6 +1315,7 @@ export class Naval {
       }
     }
     this.updateBalls(dt);
+    this._updateFuses(dt);
     this._updateCrates(dt, t);
     this.reload = Math.max(0, this.reload - dt);
 

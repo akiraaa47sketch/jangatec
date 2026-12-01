@@ -5,6 +5,15 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.49', versao: 'v0.49', data: '01/12/2026', titulo: 'Abordagem e tripulação de verdade',
+    destaques: [
+      { tag: 'Naval', titulo: 'Aborde os navios', texto: 'Na jangada, olhe para um navio pirata a até **60 m** e aperte **[E]** para **lançar o gancho e atravessar pela corda** até o convés. Lá dá para **matar a tripulação inteira** (o navio afunda sozinho) ou **acender o barril de pólvora da proa** — 6 segundos depois ele explode e o navio vai a pique. **[E]** no convés lança o gancho de volta para a jangada. Navio tomado por abordagem solta **2 caixotes a mais**.' },
+      { tag: 'Naval', titulo: 'Tripulação viva', texto: 'Os piratas do navio não ficam mais parados: os **artilheiros andam até os canhões** do lado virado para a jangada, **socam a pólvora** e só então o canhão dispara. **Mosqueteiros** vão para a amurada e **atiram em quem está na jangada** (mirando antes do tiro). Bala de canhão no casco **derruba** quem está perto. Matar os artilheiros de longe **cala os canhões** de verdade.' },
+      { tag: 'Eventos', titulo: 'Eventos mais variados', texto: 'Os eventos agora saem de um **baralho**: cada tipo aparece **uma vez antes de qualquer um repetir**, e o primeiro evento da partida **não repete o da partida anterior**. Eles também vêm **um pouco mais seguido** (75–125 s entre eventos). Eventos de água **acabam antes da seca** — nada de ondas gigantes ou raios no mar seco.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.48', versao: 'v0.48', data: '01/12/2026', titulo: 'Engatilhar e mirar de verdade',
     destaques: [
       { tag: 'Armas', titulo: 'Revólver engatilha', texto: 'A cada tiro o **cão cai** e o personagem **puxa o cão de volta com o polegar** para engatilhar — o **tambor gira junto**, uma câmara por vez, como num revólver de verdade.' },
