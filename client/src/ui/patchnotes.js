@@ -5,6 +5,18 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.52', versao: 'v0.52', data: '02/12/2026', titulo: 'Combate e movimento refeitos',
+    destaques: [
+      { tag: 'Combate', titulo: 'Esgrima de verdade', texto: 'O corpo a corpo foi refeito do zero. Sequência de **3 golpes** (corte, revés e estocada) em que **cada golpe compromete**: o próximo só sai depois do impacto, e clicar durante o golpe deixa o próximo guardado. **Segure** depois de um golpe para o **pesado**, que quebra a guarda. Correndo, o ataque vira **investida**. Levar um golpe interrompe o seu: trocar golpe por golpe não compensa mais.' },
+      { tag: 'Combate', titulo: 'Defender, aparar e riposta', texto: 'Defender gasta fôlego a cada golpe e, sem fôlego, a guarda cede. Apertar **no instante do golpe** **apara**: o inimigo fica aberto e o próximo ataque vira uma **riposta**. Apertar e soltar sem parar não funciona. O **chute** empurra, quebra a guarda e joga pirata no mar; a **pistola de pederneira** agora é o **[R]** com arma branca.' },
+      { tag: 'Cinema', titulo: 'Sem cenas de abate', texto: 'Saíram as cutscenes de finalização, a câmera de morte, a saudação e a câmera lenta nos abates — a luta não para mais. Também saíram a fúria, o ritmo, a postura, o travamento de lâminas e os textos piscando na tela: o acerto agora aparece só na **mira**.' },
+      { tag: 'Inimigos', titulo: 'Golpes legíveis e justos', texto: 'Avisos claros (**!** leve, **!!** pesado, **⚠** esquive) e mais longos, e **no fim do aviso eles param de girar**: um passo para o lado faz o golpe passar. No 3º golpe seguido eles defendem ou recuam; de **guarda alta** só o **chute** ou o **pesado** abrem. Barra de vida discreta sobre quem apanhou.' },
+      { tag: 'Movimento', titulo: 'Parkour', texto: 'Movimento com embalo, **agarrar bordas no ar**, passar **por cima de obstáculos baixos** correndo, **deslize** (correndo + Ctrl), **rolamento** na queda (Ctrl pouco antes de tocar o chão: sem dano) e pulo mais justo (vale logo depois de sair da borda ou apertado um pouco antes de pousar).' },
+      { tag: 'Armas', titulo: 'Tiro mais justo', texto: '**Tiro na cabeça** dá mais dano, o dano **cai com a distância** (a escopeta perde muito de longe) e a mira **abre andando e pulando**. As animações de recarga continuam as mesmas.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.51', versao: 'v0.51', data: '01/12/2026', titulo: 'Esgrima pirata e finalizações de cinema',
     destaques: [
       { tag: 'Combate', titulo: 'Ritmo de esgrima', texto: 'Acabou o spam: clique **uma vez por golpe, depois que ele acertar**. Martelar o clique deixa você **PRECIPITADO** (o combo quebra e o braço demora). O **anel da mira pisca** no instante certo: clicando **no ritmo** o golpe dá mais dano, atordoa mais e o próximo sai mais rápido — o combo inteiro no ritmo fecha com **TOUCHÉ!** O golpe leve gasta mais fôlego e inimigo derrubado não toma mais crítico.' },

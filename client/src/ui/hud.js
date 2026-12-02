@@ -58,6 +58,14 @@ export class Hud {
     const v = $('vignette');
     v.className = ''; void v.offsetWidth; v.className = kind;
   }
+  // Marcador de acerto na mira: 'hit' (branco), 'head' (cabeça, dourado), 'kill' (abate, vermelho)
+  hitMarker(kind = 'hit') {
+    const el = this._hm || (this._hm = $('hitmark'));
+    if (!el) return;
+    if (kind !== 'kill' && el.classList.contains('kill') && performance.now() - (this._hmAt || 0) < 150) return; // não apaga o abate
+    el.className = ''; void el.offsetWidth; el.className = 'on ' + kind;
+    this._hmAt = performance.now();
+  }
   // Painel de evento persistente (atualizado pelo sistema de eventos a cada frame).
   setEvent(ev) { this.event = ev; this.eventUntil = 0; if (!ev) this._renderEvent(); }
   // Aviso temporário no mesmo painel (ex.: piratas).
@@ -198,9 +206,12 @@ export class Hud {
     }).join('');
     if (buffHtml !== this._buffs) { $('buffs').innerHTML = buffHtml; this._buffs = buffHtml; }
     // Arma equipada: só texto, sem painel
+    // arma branca: status da pistola de pederneira da mão esquerda (pronta / recarregando)
+    const pi = G.melee && G.melee.pistol, blade = w && w.melee && !w.tool && pi;
+    const pistolHtml = blade ? `<div class="flint${pi.ready ? ' ok' : ''}">${pi.ready ? (isTouch() ? 'pistola pronta' : `pistola pronta <kbd>${keyOf('reload')}</kbd>`) : `pistola ${Math.ceil(pi.t)} s`}</div>` : '';
     const weaponHtml = w
       ? `<div class="wname" style="--rar:${RARITY[c.rarOf(w.id)]}">${w.nome} <small>${'★'.repeat(c.rarOf(w.id))}</small></div>` +
-        (w.noReload ? `<div class="ammo">${c.mags[w.id]}<small> sem recarga</small></div>` : w.ammo ? `<div class="ammo">${c.reloading > 0 && !c.reloadPlan ? '<small>recarregando…</small>' : `${c.mags[w.id]}<small> / ${inv[w.ammo]}</small>`}</div>` : '')
+        (w.noReload ? `<div class="ammo">${c.mags[w.id]}<small> sem recarga</small></div>` : w.ammo ? `<div class="ammo">${c.reloading > 0 && !c.reloadPlan ? '<small>recarregando…</small>' : `${c.mags[w.id]}<small> / ${inv[w.ammo]}</small>`}</div>` : '') + pistolHtml
       : '<div class="wname">Mãos vazias</div>';
     if (weaponHtml !== this._weapon) { $('weapon').innerHTML = weaponHtml; this._weapon = weaponHtml; }
     // Barra de inventário: armas (slots) | consumíveis — cada um mostra a tecla configurada

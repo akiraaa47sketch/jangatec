@@ -17,13 +17,13 @@
 <div id="hud" hidden>
   <div id="vignette"></div>
   <div id="dmgNums"></div>
-  <div id="meleeHud"></div>
   <div id="downed" hidden>
     <b>CAÍDO</b>
     <span id="downedText">Arraste-se até um aliado — ele te reanima segurando E</span>
     <div class="bleed"><i id="bleedFill"></i></div>
   </div>
   <div id="crosshair"></div>
+  <div id="hitmark"></div>
   <div id="voiceHud"></div>
   <div id="cannonReticle" hidden><i></i></div>
   <div id="objective" data-hud="objective" data-hudlabel="Objetivo"></div>
@@ -119,7 +119,6 @@
   <label>Profundidade de campo <select id="gDof"></select></label>
   <label class="check"><input id="gMotion" type="checkbox"> Desfoque de movimento (ao girar a câmera)</label>
   <label class="check"><input id="gBob" type="checkbox"> Balanço da câmera ao andar</label>
-  <label class="check"><input id="gCine" type="checkbox"> Câmera de cinema nas finalizações (corpo a corpo)</label>
   <label class="check"><input id="gWet" type="checkbox"> Água na lente (respingos, sair do mar)</label>
   <label class="check"><input id="gLowHp" type="checkbox"> Efeito de vida baixa (cores somem, coração)</label>
   <label class="check"><input id="gGrain" type="checkbox"> Granulado de filme + aberração cromática</label>
@@ -154,18 +153,19 @@
     <h2>Controles</h2>
     <p class="tip">Teclas padrão — todas podem ser trocadas em Menu → Controles ou no painel de opções (botão ⌨ Teclas).</p>
     <table>
-      <tr><td>W A S D</td><td>andar</td><td>Shift</td><td>correr</td></tr>
-      <tr><td>Espaço</td><td>pular / subir em bordas / sair da água</td><td>Mouse ou setas</td><td>câmera</td></tr>
+      <tr><td>W A S D</td><td>andar</td><td>Shift</td><td>correr (para a frente)</td></tr>
+      <tr><td>Espaço</td><td>pular / agarrar e subir bordas / sair da água</td><td>Mouse ou setas</td><td>câmera</td></tr>
+      <tr><td>Ctrl</td><td>agachar · correndo: deslizar · caindo: rolar (evita dano)</td><td>Q</td><td>esquivar (qualquer arma)</td></tr>
       <tr><td>E</td><td>abrir caixote · vela (no mastro)</td><td>Z / C</td><td>soldar no build / girar vela</td></tr>
       <tr><td>Botão esquerdo</td><td>pegar a peça contornada de verde</td><td>Q</td><td>soltar a peça carregada</td></tr>
       <tr><td>Mouse + WASD</td><td>mover câmera, peça e personagem</td><td>G (construindo)</td><td>reposicionar peça em frente à mira</td></tr>
       <tr><td>R</td><td>liberar cursor e arrastar os anéis do gizmo</td><td>Shift durante o arraste</td><td>encaixar rotação (15°)</td></tr>
       <tr><td>Roda (carregando)</td><td>girar a peça 15° · Shift+roda inclina</td><td>T</td><td>endireitar a peça</td></tr>
-      <tr><td>B (construindo)</td><td>build assistida: a peça gruda nos pontos de encaixe</td><td>Botão do meio</td><td>chute (quebra a guarda e arremessa)</td></tr>
+      <tr><td>B (construindo)</td><td>build assistida: a peça gruda nos pontos de encaixe</td><td>Botão do meio</td><td>chute (quebra a guarda e empurra — até para o mar)</td></tr>
       <tr><td>Botão direito no gizmo</td><td>mover a câmera</td><td>Esc / botão direito fora do gizmo</td><td>cancelar e restaurar peça</td></tr>
-      <tr><td>1 2 3 / roda</td><td>trocar arma do inventário</td><td>R (sem construir)</td><td>recarregar · com arma branca e a fúria cheia: FÚRIA</td></tr>
+      <tr><td>1 2 3 / roda</td><td>trocar arma do inventário</td><td>R (sem construir)</td><td>recarregar · com arma branca: pistola de pederneira</td></tr>
       <tr><td>F</td><td>alternar 1ª / 3ª pessoa</td><td>Botão direito</td><td>mirar (armas de fogo)</td></tr>
-      <tr><td>Clique / segurar</td><td>golpe leve na hora (combo de 3) / segurar depois carrega o pesado</td><td>Botão direito · Q</td><td>bloquear (no instante certo = parry; antes do impacto = finta) · esquivar</td></tr>
+      <tr><td>Clique / segurar</td><td>golpe (sequência de 3) / segurar depois do golpe = pesado</td><td>Botão direito</td><td>defender (no instante do golpe = aparar)</td></tr>
       <tr><td>I / O</td><td>zoom da câmera em 3ª pessoa (perto / longe)</td><td>G · F3</td><td>opções gráficas · contador de FPS</td></tr>
       <tr><td>4 / 5</td><td>bandagem / kit médico</td><td>H</td><td>ajuda</td></tr>
       <tr><td>V (segurar)</td><td>falar no chat de voz</td><td>Menu → Opções</td><td>configurar microfone e voz</td></tr>
@@ -202,14 +202,15 @@
     <b>Eventos do mar:</b> <b>Kraken</b> (corte os tentáculos que agarram a jangada e atire no olho quando a cabeça subir) · <b>tubarões</b> (mordem quem cair na água; dá para matar) · <b>peixes voadores</b> (acerte no ar ou pegue no convés com E: viram comida, tecla =) · <b>tempestade de raios</b> (ondas gigantes o tempo todo; fuja dos anéis brilhando; vela levantada atrai raio para o mastro; raio na água eletrocuta tubarões e piratas) · <b>navio-fantasma</b> na névoa verde (tiro fraco, mas aguenta muito).<br>
     <b>☠ Piratas:</b> invasões anunciadas: às vezes balsas remando até a jangada; às vezes um <b>navio de abordagem</b> que vem de longe bombardeando com canhão, encosta no costado e a tripulação pula de corda para o convés — derrote todos e o navio foge.</p>
     <h3>Duelo de espadas</h3>
-    <p><b>Ritmo de esgrima:</b> clique <b>uma vez por golpe, depois que ele acertar</b> — o anel da mira pisca no instante certo (<b>no ritmo</b>: mais dano, atordoa mais e o próximo sai mais rápido). Martelar o clique deixa você <b>PRECIPITADO</b>: o combo quebra e o braço demora. O combo tem 4 golpes e fecha com um final que arremessa; inteiro no ritmo vira <b>TOUCHÉ!</b><br>
-    Todo golpe limpo <b>atordoa</b> e corta o ataque que o inimigo estava armando. Golpes com <b>ARMADURA</b> (pesados <b>!!</b>, giros, saltos e o <b>REVIDE</b>) não param com golpe leve: esquive, defenda no tempo certo ou use pesado/chute. Quem apanha <b>4 golpes seguidos</b> revida.<br>
-    <b>EM GUARDA (⚔ azul):</b> os piratas esgrimistas levantam a guarda de esgrima — principalmente quando você martela o clique. Golpe leve de frente é <b>aparado</b>; abra com <b>chute</b>, golpe <b>pesado</b>, a <b>pistola</b> ou atacando de lado. Se você esperar, ele avança com uma estocada.<br>
-    <b>Pistola de pederneira:</b> com arma branca, <b>defenda e clique em atacar</b> (no celular: segure DEFENDER e toque ATACAR) — a mão esquerda saca a pistola e atira. Um tiro e 7 s para recarregar; <b>à queima-roupa</b> arremessa e quebra qualquer guarda.<br>
-    <b>Chute</b> (botão do meio): quebra a guarda e <b>arremessa</b> — bate na parede (PAREDE!), derruba quem estiver no caminho (STRIKE!) e pode jogar <b>no mar</b> pela borda da jangada. <b>Golpe aéreo:</b> pule e ataque para cair esmagando. Correndo para a frente o golpe vira <b>estocada</b>.<br>
-    <b>Finalização:</b> com a postura do inimigo quebrada, ataque — a câmera vira <b>cena de cinema</b> (estocada que atravessa, giro ou chute para o mar). O último inimigo da luta também ganha câmera de morte, e no fim você faz a <b>saudação</b> com a espada. Dá para desligar em Gráficos.<br>
-    <b>Estilo D → S</b> (perto da mira): sobe variando os golpes, cai quando você apanha e aumenta um pouco o dano. <b>Fúria:</b> enche lutando; cheia, aperte <b>[R]</b> (no celular, o botão <b>FÚRIA</b>) para 8 s de golpes mais rápidos e fortes que atravessam guarda e armadura. Piratas podem largar o <b>Sabre pirata</b>.<br>
+    <p><b>Golpes:</b> cada clique é um golpe da sequência <b>corte → revés → estocada</b>. Golpe compromete: o próximo (ou a defesa) só sai depois do impacto — clicar durante o golpe deixa o próximo guardado. <b>Segure</b> o clique depois de um golpe para preparar o <b>pesado</b> (quebra a guarda e derruba). Correndo para a frente, o ataque vira <b>investida</b>.<br>
+    <b>Defender e aparar:</b> segure o botão direito para defender (cada golpe defendido gasta fôlego; sem fôlego a guarda cede). Aperte <b>no instante do golpe</b> para <b>aparar</b>: o inimigo fica aberto (estrelinhas) e o próximo ataque vira uma <b>riposta</b> fortíssima. Apertar e soltar sem parar não funciona.<br>
+    <b>Avisos:</b> antes de bater a luva do inimigo acende e aparece uma marca: <b>!</b> golpe leve, <b>!!</b> golpe pesado (aparar é mais difícil), <b>⚠</b> não dá para defender (chute ou golpe indefensável) — <b>esquive</b> ou interrompa com chute/pistola. No fim do aviso ele para de girar: um passo para o lado faz o golpe passar. Setas na borda da tela mostram quem está armando um golpe fora da vista.<br>
+    <b>Inimigos:</b> até 2 atacam juntos; os outros rodeiam esperando a vez. Golpe limpo atordoa um instante, mas no 3º seguido eles reagem (defendem ou recuam). Golpes pesados têm armadura: o golpe leve não interrompe (pesado, chute e pistola sim). De <b>guarda alta</b> ele defende o golpe leve e devolve no 2º — use <b>chute</b> ou <b>pesado</b>. Levar um golpe interrompe o seu golpe que ainda não acertou: trocar golpe por golpe não compensa.<br>
+    <b>Chute</b> (botão do meio): empurra, quebra a guarda e, perto da borda da jangada, joga o pirata <b>no mar</b>. <b>Pistola de pederneira</b> ([R] com arma branca): a mão esquerda atira para onde a mira aponta — um tiro, recarrega sozinha em 8 s; interrompe qualquer golpe e quebra a guarda.<br>
+    <b>Armas de fogo:</b> tiro na cabeça dá mais dano; de longe o dano cai (a escopeta perde muito); andando e principalmente pulando a mira abre. Piratas podem largar o <b>Sabre pirata</b>.<br>
     Inimigos não enxergam nem atiram através de paredes: use cabanas e paliçadas como cobertura.</p>
+    <h3>Movimento e parkour</h3>
+    <p>Pule contra uma borda (ou chegue nela no ar indo para a frente) para <b>agarrar e subir</b>. Correndo contra um obstáculo baixo você <b>passa por cima</b> sem parar. <b>Correndo + Ctrl = deslize</b> (pule no fim para manter o embalo). Numa queda alta, aperte <b>Ctrl</b> pouco antes de tocar o chão para <b>rolar</b> e não se machucar. Dá para pular logo depois de sair de uma borda e o pulo apertado um pouco antes de tocar o chão também vale.</p>
     <h3>Ferramentas</h3>
     <p><b>🔨 Martelo</b> (vem na caixa inicial): martele uma peça da jangada para consertá-la — não gasta material. Também serve de arma.<br>
     <b>⚓ Torreta-gancho</b> (achada no fundo do mar, na seca): instale no convés com [E] como o canhão e sente nela. O mouse mira (a linha pontilhada mostra o arco), o clique dispara o gancho e clica de novo para recolher. Fisga <b>caixotes de loot boiando</b>, <b>aliados</b> (resgate quem está nadando ou caído) e <b>inimigos</b> (puxa e deixa tonto).<br>

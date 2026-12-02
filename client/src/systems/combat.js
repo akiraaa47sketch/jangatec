@@ -2,6 +2,7 @@
 import { buildWeapon } from '../player/viewmodel-parts.js';
 import * as THREE from '../three.js';
 import { sfx } from '../core/sfx.js';
+import { CFG } from '../config.js';
 
 export const WEAPONS = [
   { id: 'tabua_prego', nome: 'Tábua com prego', stars: 1, melee: true, dmg: 22, range: 2.1, rate: 0.62, durability: 55, color: 0x8a623a, scale: [0.8, 1, 1.4] },
@@ -37,6 +38,12 @@ export function parseWeaponKey(k) {
 }
 export { rollRarity } from './loot.js'; // chance de cada raridade por zona (fica no loot.js: o servidor também usa)
 
+// Queda de dano com a distância: [até onde o dano é cheio (m), fração que sobra no alcance máximo].
+// Escopeta perde muito de longe; rifle de precisão não perde nada.
+const FALLOFF = { revolver: [20, 0.6], pistola: [25, 0.6], escopeta: [8, 0.3], rifle: [45, 0.7], minigun: [30, 0.6], rifle_precisao: [999, 1] };
+// Tiro na cabeça (parte de cima da pílula): multiplicador por arma (chumbo da escopeta conta menos)
+const HEADSHOT = { escopeta: 1.25, rifle_precisao: 2, minigun: 1.3 };
+const HEAD_Y = 1.0; // acima disso (× escala do inimigo, medido dos pés) é cabeça
 // recuo por arma: [sobe (rad), lado (rad)]
 const RECOIL = { minigun: [0.012, 0.012], pistola: [0.075, 0.024], revolver: [0.08, 0.02], escopeta: [0.12, 0.035], rifle: [0.03, 0.016], rifle_precisao: [0.15, 0.025] };
 const GUN_SOUND = { minigun: 'rifle', pistola: 'pistol', revolver: 'revolver', escopeta: 'shotgun', rifle: 'rifle', rifle_precisao: 'sniper' };
@@ -80,6 +87,11 @@ export class Combat {
   get weapon() { return WEAPONS.find((w) => w.id === this.weaponId) || null; }
   rarOf(id) { return this.rarity[id] || 1; }
   dmgOf(w) { return w.dmg * RAR_DMG[this.rarOf(w.id)]; }
+  // fração do dano que chega a `d` metros (cheio até o alcance efetivo, cai linear até o máximo)
+  falloff(w, d) {
+    const f = FALLOFF[w.id]; if (!f || d <= f[0]) return 1;
+    return Math.max(f[1], 1 - (1 - f[1]) * Math.min(1, (d - f[0]) / Math.max(1, w.range - f[0])));
+  }
 
   startWithRandomImprovisedWeapon() {
     this.weaponId = null;
@@ -277,9 +289,13 @@ export class Combat {
     // 1ª pessoa: o rastro sai da boca da arma na tela; 3ª pessoa: da boca do cano do modelo
     let origin = vm ? vm.muzzleWorld(_mw) : _m;
     if (!vm && G.player.flashMesh) origin = G.player.flashMesh.getWorldPosition(_mw);
-    const spread = w.spread * RAR_SPREAD[this.rarOf(w.id)] * (this.aiming ? 0.4 : 1);
+    // dispersão: mirando fecha; andando/correndo abre; no ar abre bastante; agachado parado fecha um pouco
+    const pb = G.player.body, mv = Math.hypot(pb.vel.x, pb.vel.z), air = !pb.grounded && !G.player.swimming;
+    const moveK = 1 + Math.min(1, Math.max(0, (mv - 1) / CFG.run)) * (this.aiming ? 0.6 : 1) + (air ? 1.2 : 0) - (G.player.crouching && mv < 1 ? 0.2 : 0);
+    const spread = w.spread * RAR_SPREAD[this.rarOf(w.id)] * (this.aiming ? 0.4 : 1) * moveK;
     cam.getWorldPosition(_o);
     const targets = G.enemies.hitMeshes.concat(G.solids), ends = [];
+    let mark = null; // marcador de acerto na mira: 'hit' / 'head' / 'kill'
     for (let i = 0; i < w.pellets; i++) {
       cam.getWorldDirection(_dir);
       _dir.x += (Math.random() - 0.5) * 2 * spread; _dir.y += (Math.random() - 0.5) * 2 * spread; _dir.z += (Math.random() - 0.5) * 2 * spread;
@@ -289,9 +305,16 @@ export class Combat {
       this.ray.far = w.range + G.player.camDist;
       const hit = this.ray.intersectObjects(targets, false)[0];
       const end = hit ? hit.point.clone() : _o.clone().addScaledVector(_dir, w.range);
-      if (hit && hit.object.userData.enemy) G.enemies.damage(hit.object.userData.enemy, Math.round(this.dmgOf(w) * G.survival.dmgMul));
+      const e = hit && hit.object.userData.enemy;
+      if (e && e.state !== 'dead') {
+        const head = !e.creature && !!e.body && end.y - e.body.pos.y > HEAD_Y * ((e.def && e.def.scale) || 1);
+        const fall = this.falloff(w, hit.distance - G.player.camDist);
+        G.enemies.damage(e, Math.round(this.dmgOf(w) * G.survival.dmgMul * fall * (head ? HEADSHOT[w.id] || 1.6 : 1)));
+        mark = e.state === 'dead' || mark === 'kill' ? 'kill' : head || mark === 'head' ? 'head' : 'hit';
+      }
       this.tracer(origin.clone(), end); ends.push(end);
     }
+    if (mark && G.hud.hitMarker) G.hud.hitMarker(mark);
     if (G.enemyNet) G.enemyNet.playerShot(origin, ends, w.id, GUN_SOUND[w.id] || 'pistol'); // os aliados veem e ouvem o tiro
     this._useDurability(w);
     // recuo: a mira sobe e puxa para o lado; volta só uma parte (automáticas acumulam)

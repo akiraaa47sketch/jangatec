@@ -64,10 +64,12 @@ uso troca as duas de lugar).
 | Botão direito no gizmo | mover a câmera sem sair da rotação |
 | Botão direito fora do gizmo / Esc | cancelar e restaurar a peça |
 | X | dessoldar peça fixada próxima |
-| Clique / botão direito | atacar ou atirar / bloquear ou mirar fora do build mode |
+| Clique / botão direito | atacar ou atirar / defender (no instante do golpe = aparar) ou mirar fora do build mode |
 | Segurar clique | carregar golpe pesado (depois do golpe leve) |
-| Botão do meio | chute que quebra a guarda |
+| Botão do meio | chute que quebra a guarda e empurra |
+| R (arma branca) | pistola de pederneira na mão esquerda |
 | Q | esquivar (fora do build) |
+| Ctrl | agachar · correndo: deslizar · caindo: rolar (evita dano de queda) |
 | V (segurar) | falar no chat de voz |
 | G · F3 | opções gráficas · contador de FPS |
 | 1 2 3 / roda do mouse | trocar entre armas do hotbar / inventário |
@@ -91,10 +93,10 @@ das peças da jangada (e no encaixe vazio do convés) e da peça carregada; a pe
 vizinha (múltiplos de 90°) e gruda no ponto mais próximo, em cima ou encostada do lado. A solda usa a
 posição exata do encaixe.
 
-**Combate corpo a corpo** (`client/src/systems/melee.js`): golpe leve sai no clique, cliques guardados
-emendam o combo, segurar carrega o pesado, bloquear antes do impacto é finta, chute quebra a guarda,
-golpes simultâneos fazem as espadas se chocarem (CLANG). Inimigos defendem, revidam e chutam quem só
-bloqueia. Sons sintetizados em `client/src/core/sfx.js`. Inimigos usam linha de visão
+**Combate corpo a corpo** (`client/src/systems/melee.js`): cada golpe compromete (o próximo só sai
+depois do impacto; o clique feito durante o golpe fica guardado), segurar depois do golpe carrega o
+pesado, defender gasta fôlego e aparar na hora abre o inimigo para a riposta, chute quebra a guarda.
+Inimigos defendem, recuam e chutam quem só defende. Sons sintetizados em `client/src/core/sfx.js`. Inimigos usam linha de visão
 (`Colliders.segmentBlocked`): não veem, atiram nem batem através de paredes e saem/entram pelas portas.
 
 **Fortes de sucata** (`client/src/world/scrap.js`, `client/src/systems/siege.js`): em ilhas grandes, muro de
@@ -132,17 +134,24 @@ nem se cura, se arrasta devagar e sangra por 45 s (golpes encurtam o tempo). Um 
 **segurando E perto dele por 2,5 s** (volta com 35 de vida). Sem ajuda, ou se todos caírem, ele morre e
 renasce no barco. Jogando solo, morrer continua levando direto ao barco.
 
-**Corpo a corpo** (`client/src/systems/melee.js`, constantes em `MELEE`): com arma branca, clique =
-golpe leve rápido (combo de 3 com animações variadas: corte, revés e um final aleatório — estocada,
-uppercut ou giro de 360°), segurar o clique = golpe pesado carregado (pancada ou giro; quebra a
-guarda e interrompe ataques), botão direito = bloquear (no instante do golpe vira **parry**: o inimigo
-fica atordoado e o próximo golpe é crítico), **[Q] = esquiva** com invencibilidade. Golpes, bloqueios e
-esquivas gastam **estamina** (barra dourada sob a vida); sem estamina a guarda quebra. A esquiva é
-cambalhota (frente/trás) ou passo lateral, e o parry tem animação própria com faíscas. Os inimigos
-avisam antes de bater (luva brilhando + "!" vermelho = leve, "!!" amarelo = pesado), têm golpes por
-tipo (golpes variados, combos de 2–3, pancada em área), avançam no golpe, às vezes **desviam** ou
-defendem, ficam atordoados com estrelas, rodeiam o
-jogador e no máximo 2 atacam ao mesmo tempo. Impactos têm hit-stop, empurrão e números de dano.
+**Corpo a corpo** (`client/src/systems/melee.js`, constantes em `MELEE`, repertório dos inimigos em
+`MOVES`): com arma branca, clique = sequência de 3 golpes (corte, revés, estocada) em que cada golpe
+compromete; segurar o clique depois de um golpe = golpe pesado carregado (quebra a guarda e derruba);
+atacar correndo = investida. Botão direito = defender (cada golpe defendido gasta estamina; sem estamina a
+guarda cede); apertar no instante do golpe = **aparar** (o inimigo fica aberto, com estrelinhas, e o
+próximo ataque vira **riposta**). **[Q] = esquiva** com invencibilidade curta, chute (botão do meio)
+empurra e quebra a guarda — perto da borda joga o pirata no mar — e **[R]** dispara a pistola de
+pederneira da mão esquerda (um tiro, recarrega sozinha). Levar um golpe interrompe o seu golpe que ainda
+não acertou. Os inimigos avisam antes de bater (luva acendendo + "!" leve, "!!" pesado, "⚠" não dá para
+defender), param de girar no fim do aviso (um passo para o lado faz o golpe passar), no máximo 2 atacam
+ao mesmo tempo, reagem no 3º golpe seguido (defendem ou recuam) e mostram uma barra de vida discreta
+depois de apanhar. Impactos têm hit-stop curto, som e o marcador de acerto na mira — sem cutscenes nem
+câmera lenta.
+
+**Movimento e parkour** (`client/src/player/player.js`, constantes em `MOVE`): aceleração com embalo
+(no ar o controle só ajusta a direção), coyote time e pulo guardado, agarrar bordas no ar indo para a
+frente, vault automático correndo contra obstáculos baixos, deslize (correndo + Ctrl) e rolamento na
+aterrissagem (Ctrl pouco antes de tocar o chão) que evita o dano da queda.
 
 As **armas** usam o mesmo modelo detalhado em 1ª e 3ª pessoa (`client/src/player/viewmodel-parts.js`):
 madeira texturizada, cantos chanfrados, gatilho com guarda-mato e detalhes por arma (fita, pregos

@@ -640,7 +640,7 @@ const easeOut3 = (x) => { x = Math.max(0, Math.min(1, x)); return 1 - (1 - x) **
 // Partes animadas: a pose calcula o ALVO e animatePill mistura suavemente do quadro anterior para
 // ele (sem "estalos" ao trocar de pose). Ângulos misturados pelo caminho mais curto (giros de 360°).
 const BLEND_PARTS = ['body', 'armL', 'armR', 'legL', 'legR'];
-const CROUCH_SKIP = ['swim', 'crawl', 'climb', 'vault', 'roll', 'row', 'leap', 'jump', 'sidestep', 'dodge', 'kick', 'spin'];
+const CROUCH_SKIP = ['swim', 'crawl', 'climb', 'vault', 'roll', 'row', 'leap', 'jump', 'sidestep', 'dodge', 'kick', 'spin', 'slide'];
 const _snap = new Float32Array(BLEND_PARTS.length * 3 + 2);
 const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 export function animatePill(pill, speed, dt, pose = 'walk', progress = 0) {
@@ -874,13 +874,6 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.armR.rotation.set(-0.45, 0.25, -0.5 * up - 0.1);
     p.body.rotation.set(-0.06 * kk, 0, 0); p.body.position.z = -0.06 * kk;
     p.legL.rotation.x *= 0.5; p.legR.rotation.x *= 0.5;
-  } else if (pose === 'salute') { // saudação de esgrimista: espada em pé diante do rosto, segura e desce num floreio
-    const u = Math.min(1, progress), up = u < 0.28 ? smooth01(u / 0.28) : u < 0.55 ? 1 : 1 - smooth01((u - 0.55) / 0.2);
-    const fl = u < 0.55 ? 0 : u < 0.72 ? smooth01((u - 0.55) / 0.17) : 1 - smooth01((u - 0.72) / 0.28);
-    p.armR.rotation.set(-1.95 * up - 0.55 * fl, 0.55 * up - 0.35 * fl, -0.15 * up + 0.55 * fl);
-    p.armL.rotation.set(0.15, 0, 0.3 + 0.1 * up);
-    p.body.rotation.set(-0.06 * up + 0.08 * fl, 0.08 * up - 0.12 * fl, 0);
-    p.legL.rotation.x *= 0.3; p.legR.rotation.x *= 0.3;
   } else if (pose === 'roll') { // cambalhota (esquiva para frente/trás)
     const a = smooth01(progress), dir = ud.rollDir || 1;
     p.body.rotation.set(dir * a * Math.PI * 2, 0, 0);
@@ -892,6 +885,12 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.body.rotation.set(0.15 * a, 0, -0.55 * a * sd); p.body.position.y = BODY_Y - 0.35 * a;
     p.legL.rotation.set(0, 0, 0.5 * a); p.legR.rotation.set(0, 0, -0.5 * a);
     p.armR.rotation.set(-0.8, 0, -1.0 * a); p.armL.rotation.set(-0.8, 0, 1.0 * a);
+  } else if (pose === 'slide') { // deslize: tronco deitado para trás, perna da frente esticada, mão de apoio no chão
+    const k2 = smooth01(progress), arm = armed === 'melee' || armed === 'tool';
+    p.body.rotation.set(-0.8 * k2, 0.25 * k2, 0); p.body.position.y = BODY_Y - 0.58 * k2; p.body.position.z = 0.12 * k2;
+    p.legL.rotation.set(-1.45 * k2, 0, 0.12 * k2); p.legR.rotation.set(-0.55 * k2, 0, -0.18 * k2);
+    p.armL.rotation.set(0.35 * k2, 0, 1.0 * k2);
+    p.armR.rotation.set(arm ? -1.1 * k2 : -0.6 * k2, 0.2, arm ? -0.35 : -0.6 * k2);
   } else if (pose === 'crawl') { // caído: deitado de bruços, se arrastando
     const cw = Math.sin(ud.phase * 1.6), mv = Math.min(1, speed / 0.8);
     p.body.rotation.set(1.45, 0, cw * 0.08 * mv); p.body.position.y = 0.55; p.body.position.z = -0.6;
