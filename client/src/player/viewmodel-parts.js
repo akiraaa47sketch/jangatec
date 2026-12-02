@@ -438,7 +438,7 @@ SPECS.tabua_prego = () => {
   }
   add(g, box(0.092, 0.03, 0.03, MAT.tape, 0, 0, -0.12)); // remendo de fita
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.045], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -456,7 +456,7 @@ SPECS.cano = () => {
   const tee = cylY(0.032, 0.11, MAT.rust, 0, 0, -0.6); add(g, tee);       // conexão em T na ponta
   for (const yy of [-0.055, 0.055]) add(g, cylY(0.036, 0.016, MAT.iron, 0, yy, -0.6));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.07], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -469,7 +469,7 @@ SPECS.faca_manteiga = () => {
   add(g, cylZ(0.013, 0.016, 0.115, MAT.steel, 0, 0, 0.05, 8));
   add(g, box(0.03, 0.024, 0.02, MAT.steel, 0, 0, -0.006));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['stab', 'slashShort'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashShort', 'stab', 'slashShort'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.05], r: [-0.7854, 0, -1.5708], c: 0.9 },
   };
@@ -484,7 +484,7 @@ SPECS.bastao = () => {
   add(g, cylZ(0.034, 0.034, 0.012, MAT.black, 0, 0, 0.13, 9));
   add(g, cylZ(0.029, 0.029, 0.02, MAT.woodDark, 0, 0, -0.57, 9));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.04], r: [-0.7854, 0, -1.5708], c: 0.78 },
   };
@@ -499,7 +499,7 @@ SPECS.facao = () => {
   add(g, box(0.034, 0.012, 0.016, MAT.brass, 0, 0.012, -0.034));
   for (const z of [0.03, 0.08]) add(g, box(0.026, 0.008, 0.008, MAT.brass, 0, 0.0, z));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'stab'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'slashC'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.035], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -522,7 +522,7 @@ SPECS.sabre = () => {
   for (let i = 0; i < 5; i++) add(g, new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0022, 6, 14), MAT.brass)).children.at(-1).position.set(0, 0, -0.012 + i * 0.024); // fio enrolado
   const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), MAT.brass); pommel.position.set(0, -0.002, 0.1); add(g, pommel);
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'stab'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'slashC'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.035], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -993,7 +993,7 @@ SPECS.martelo = () => {
   // martelo se segura com o cabo quase perpendicular ao antebraço (inclinação de 20°, pulso reto)
   // e mais perto da cabeça; dedos com dobra por junta para contornar o cabo sem atravessá-lo
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead'],
+    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead', 'overhead'],
     hold: { p: [0.2, -0.215, -0.49], r: [1.2516, 1.2985, 1.2645] },
     gripR: { p: [0, 0, -0.06], r: [-1.2217, 0, -1.5708], c: 0.95, jm: [0.45, 1.1, 0.3], th: [0.2, -0.6, 0], nudge: [0.003, 0.006, 0] },
   };
@@ -1011,7 +1011,7 @@ const proceduralMartelo = () => {
   }
   add(h, box(0.003, 0.03, 0.02, MAT.black, 0, -0.07, -0.3));           // fenda da unha
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead'],
+    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.04], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };

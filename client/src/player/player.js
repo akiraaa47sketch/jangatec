@@ -510,11 +510,10 @@ export class Player {
         if (this.downed && !this.swimming) pose = 'crawl';
         else if (m.dodge) { pose = m.dodge.anim; progress = m.dodge.t / m.dodge.dur; this.pillVisual.children[0].userData.rollDir = m.dodge.dir; }
         else if (this.landRoll) this.pillVisual.children[0].userData.rollDir = 1;
-        else if (m.parryAnim) { pose = 'parry'; progress = m.parryAnim.t / m.parryAnim.dur; }
         else if (m.pistolAnim) { pose = 'pistolL'; progress = m.pistolAnim.t / m.pistolAnim.dur; } // pederneira (mesmo defendendo)
         else if (m.stunT > 0 || m.flinchT > 0.12) pose = 'stagger';
         else if (m.blocking) { pose = 'guard'; progress = m.blockHit ? 1 - m.blockHit.t / m.blockHit.dur : 0; } // progress = tranco ao bloquear
-        else if (m.charging) { pose = 'charge'; progress = Math.min(1, m.holdT / 0.7); }
+        else if (m.charging) { pose = 'lungeCharge'; progress = Math.min(1, m.holdT / 0.65); } // preparando a investida
         else if (m.swingPose) { pose = m.swingPose.pose; progress = m.swingPose.t / m.swingPose.dur; }
       }
       if (gun && this.aimHold > 0 && pose === 'walk') pose = 'aim';

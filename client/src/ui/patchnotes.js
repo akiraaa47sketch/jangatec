@@ -5,6 +5,16 @@
 // Nos textos, **assim** vira negrito.
 export const PATCH_NOTES = [
   {
+    id: '0.53', versao: 'v0.53', data: '02/12/2026', titulo: 'Combate no estilo Sea of Thieves',
+    destaques: [
+      { tag: 'Combate', titulo: 'Simples e livre', texto: 'Clique = corte, revés e corte forte, com passo à frente — dá para **andar e pular golpeando**. **Segure e solte** para a **investida**: dispara para a frente, acerta o primeiro no caminho, derruba e quebra a guarda. Saiu o aparo e o corpo a corpo **não gasta mais fôlego**.' },
+      { tag: 'Combate', titulo: 'Defesa que rebate', texto: 'Defender segura tudo o que vem de frente. O golpe leve do inimigo **rebate** na sua lâmina e ele fica aberto; o pesado te empurra; chute e **⚠** quebram a defesa. Sem janela de tempo para errar.' },
+      { tag: 'Inimigos', titulo: 'Golpe no tempo certo', texto: 'O inimigo arma o golpe com o próprio movimento do corte e o **dano só cai quando a lâmina passa** — o que você vê é o que acerta.' },
+      { tag: 'Animações', titulo: 'Golpes em arco', texto: 'Em 1ª pessoa a espada agora **varre a tela em arco** (corte, revés, diagonal, estocada e investida), a defesa deixa a lâmina deitada na frente do rosto e a câmera acompanha o corte. Os piratas e o seu corpo em 3ª pessoa **varrem o corte de verdade** de um lado ao outro.' },
+    ],
+    secoes: [],
+  },
+  {
     id: '0.52', versao: 'v0.52', data: '02/12/2026', titulo: 'Combate e movimento refeitos',
     destaques: [
       { tag: 'Combate', titulo: 'Esgrima de verdade', texto: 'O corpo a corpo foi refeito do zero. Sequência de **3 golpes** (corte, revés e estocada) em que **cada golpe compromete**: o próximo só sai depois do impacto, e clicar durante o golpe deixa o próximo guardado. **Segure** depois de um golpe para o **pesado**, que quebra a guarda. Correndo, o ataque vira **investida**. Levar um golpe interrompe o seu: trocar golpe por golpe não compensa mais.' },

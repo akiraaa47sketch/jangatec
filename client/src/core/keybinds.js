@@ -29,8 +29,8 @@ export const ACTIONS = [
   { id: 'zoomIn', label: 'Zoom: aproximar (3ª pessoa)', cat: 'mov', ctx: 'pe', def: 'KeyI' },
   { id: 'zoomOut', label: 'Zoom: afastar (3ª pessoa)', cat: 'mov', ctx: 'pe', def: 'KeyO' },
 
-  { id: 'attack', label: 'Atacar / atirar (segurar depois do golpe = pesado)', cat: 'combate', ctx: 'pe', def: 'Mouse0' },
-  { id: 'aim', label: 'Defender (na hora do golpe = aparar) / mirar', cat: 'combate', ctx: 'pe', def: 'Mouse2' },
+  { id: 'attack', label: 'Atacar / atirar (segurar = investida carregada)', cat: 'combate', ctx: 'pe', def: 'Mouse0' },
+  { id: 'aim', label: 'Defender / mirar', cat: 'combate', ctx: 'pe', def: 'Mouse2' },
   { id: 'kick', label: 'Chute (quebra a guarda e empurra)', cat: 'combate', ctx: 'pe', def: 'Mouse1' },
   { id: 'lockCam', label: 'Travar o corpo na direção da câmera (3ª pessoa)', cat: 'combate', ctx: 'pe', def: 'KeyL' },
   { id: 'dodge', label: 'Esquivar', cat: 'combate', ctx: 'pe', def: 'KeyQ' },
