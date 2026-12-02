@@ -5,13 +5,13 @@
 //     andar e pular golpeando). Clicar durante o golpe guarda o próximo.
 //   • Segurar o clique: prepara a INVESTIDA; soltar dispara para a frente e acerta o primeiro no caminho
 //     (dano alto, derruba e quebra a guarda). Tem uma recarga curta.
-//   • Botão direito: DEFENDER. Segura tudo o que vem de frente, sem gastar nada. O golpe leve do inimigo
+//   • Botão direito: DEFENDER. Segura o que vem de frente, mas gasta fôlego e passa um pouco de dano. O golpe leve do inimigo
 //     REBATE na sua lâmina e ele fica aberto; o pesado te empurra; o chute e o golpe ⚠ quebram a defesa.
 //   • Chute: empurra e quebra a guarda; perto da borda da jangada, joga o inimigo no mar.
 //   • Esquiva (qualquer arma): passo rápido com invulnerabilidade curta.
 //   • [R]: pistola de pederneira na mão esquerda — um tiro e ela recarrega sozinha.
 //   • Levar um golpe interrompe o seu golpe que ainda não acertou.
-//   O corpo a corpo não gasta fôlego (o fôlego é só para nadar).
+//   Atacar não gasta fôlego; defender gasta (e nadar).
 // INIMIGOS
 //   Avisam antes de bater: o braço arma o golpe, a luva acende e aparece uma marca (! leve, !! pesado,
 //   ⚠ não dá para defender — esquive ou interrompa). O dano cai quando a lâmina passa, não antes. Até 2
@@ -25,7 +25,7 @@ import { sfx, setListener } from '../core/sfx.js';
 import { SwingTrail } from '../core/trail.js';
 
 export const MELEE = {
-  stamina: { max: 100, regen: 30, delay: 0.6 }, // fôlego: só o nado gasta (afogamento)
+  stamina: { max: 100, regen: 30, delay: 0.6 }, // fôlego: defender e nadar gastam
   // duração do golpe = rate da arma × k (faca rápida, cano lento); impacto e "pode emendar" em fração
   timing: { k: 1.05, min: 0.34, max: 0.62, impact: 0.38, cancel: 0.66 },
   // sequência: corte → revés → corte forte (com um respiro no fim). fwd = passo à frente (m/s)
@@ -42,7 +42,10 @@ export const MELEE = {
   open: 1.3,                    // dano extra em inimigo aberto (rebatido, guarda quebrada, derrubado)
   // DEFESA: arco de frente (cosseno), velocidade andando, tempo que o golpe rebatido o deixa aberto,
   // empurrão do golpe pesado e quanto tempo a guarda quebrada te deixa sem ação
-  block: { arc: 0.3, slow: 0.45, rebound: 0.6, heavyPush: 4.5, breakStun: 0.55 },
+  // Segurar a defesa NÃO é imune: cada golpe defendido gasta fôlego (o leve pouco, o pesado muito) e
+  // passa um pouco de dano; o fôlego não volta enquanto defende. Sem fôlego a guarda quebra e o golpe
+  // entra inteiro. Quem fica só defendendo também é cercado (chutes e ⚠ ficam mais comuns).
+  block: { arc: 0.3, slow: 0.45, rebound: 0.6, heavyPush: 4.5, breakStun: 0.55, cost: 18, heavyCost: 38, chip: 0.2, heavyChip: 0.45, tiredStun: 1.2 },
   kick: { dur: 0.46, impact: 0.18, range: 1.9, dmg: 5, push: 8.5, up: 2.2, stun: 0.55, guardStun: 1.0, cd: 1.0, arc: 0.45 },
   dodge: { speed: 9.5, dur: 0.34, iframes: 0.25, cd: 0.85 },
   pistol: { reload: 6, range: 30, dmg: 42, head: 1.5, stun: 0.6, assist: 0.07, raise: 0.14, dur: 0.6 },
@@ -54,6 +57,7 @@ export const MELEE = {
   tokens: 2,                    // quantos inimigos podem atacar ao mesmo tempo
   tokenGap: [0.35, 0.7],        // respiro (s) depois de um ataque antes do próximo inimigo começar
 };
+const S_DELAY = 0.9; // s sem recuperar fôlego depois de defender um golpe
 // Golpe do inimigo: duração da animação do corte, quando o dano cai (s depois de soltar) e o trecho da
 // pose usado (p0 = braço armado no fim do aviso … p1 = fim do acompanhamento)
 const STRIKE = {
@@ -183,7 +187,7 @@ export class Melee {
     const G = this.G, inp = G.input, pl = G.player, w = this.weapon, S = MELEE.stamina;
     this.clock += dt;
     if (this.stamDelay > 0) this.stamDelay -= dt;
-    else this.stamina = Math.min(S.max, this.stamina + S.regen * dt);
+    else if (!this.blocking) this.stamina = Math.min(S.max, this.stamina + S.regen * dt); // defendendo: o fôlego não volta
     this.swimTick(dt);
     this.iframes = Math.max(0, this.iframes - dt);
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
@@ -818,6 +822,17 @@ export class Melee {
         if (pl.shove) pl.shove(-ax / l * 5, -az / l * 5, 0.25);
         return;
       }
+      const cost = (heavy ? B.heavyCost : B.cost) * (G.survival ? G.survival.staminaMul : 1);
+      if (this.stamina < cost) { // sem fôlego: a guarda cede e o golpe entra inteiro
+        this.stamina = 0; this.stamDelay = S_DELAY;
+        this.breakGuard(B.tiredStun);
+        G.survival.damage(dmg, source);
+        if (pl.shove) pl.shove(-ax / l * 4, -az / l * 4, 0.25);
+        if (G.events) G.events.shake = Math.max(G.events.shake, 0.3);
+        return;
+      }
+      this.stamina -= cost; this.stamDelay = S_DELAY;
+      G.survival.damage(dmg * (heavy ? B.heavyChip : B.chip), source); // um pouco passa pela lâmina
       const at = new THREE.Vector3(pp.x + ax / l * 0.75, pp.y + 1.3, pp.z + az / l * 0.75);
       this.sparks(at, heavy ? 16 : 12);
       if (G.vfx) G.vfx.sparks(at, heavy ? 10 : 6, 0xffd27a, 6, 0.3);
