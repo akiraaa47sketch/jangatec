@@ -2,9 +2,12 @@
 // Host (primeiro da sala) simula o barco; os outros interpolam. Posições a bordo são
 // enviadas em coordenadas locais do barco, então ninguém "escorrega" no convés alheio.
 import * as THREE from '../three.js';
-import { lerpAngle } from '../core/util.js';
+import { lerpAngle, setClockOffset } from '../core/util.js';
 import { makeHumanoid, animateHumanoid } from '../player/model.js';
 import { makePill, animatePill, disposePill, decodePill, encodePill, PILL_SCALE } from '../player/pill.js';
+import { setPillVest } from '../player/vest.js';
+import { buildWeapon } from '../player/viewmodel-parts.js';
+import { fitWeaponToHand } from '../player/pillhands.js';
 
 const COLORS = [0xd1a02f, 0x3fae5a, 0xb84fc9, 0xd1552f, 0x2f8fd1, 0xd12f8a];
 
@@ -43,6 +46,7 @@ export class Net {
       ws.onerror = () => fail('Não foi possível conectar');
       ws.onclose = () => {
         clearTimeout(timer); fail('Conexão fechada');
+        if (this.online && this.onLobby) { this.online = false; this.isHost = true; const cb = this.onLobby; this.onLobby = null; cb({ t: 'closed' }); return; }
         if (this.online) {
           this.online = false; this.isHost = true;
           for (const r of this.remotes.values()) r.mesh.parent && r.mesh.parent.remove(r.mesh);
@@ -52,12 +56,45 @@ export class Net {
       };
       ws.onmessage = (ev) => {
         let m; try { m = JSON.parse(ev.data); } catch { return; }
-        if (m.t === 'welcome') { clearTimeout(timer); done = true; this.id = m.id; this.isHost = m.host === m.id; this.online = true; resolve(m); }
+        if (m.t === 'time') { this._timeReply(m); return; }
+        if (m.t === 'welcome') { clearTimeout(timer); done = true; this.id = m.id; this.isHost = m.host === m.id; this.online = true; this._startTimeSync(); resolve(m); }
         else if (m.t === 'full') fail('Sala cheia');
         else if (m.t === 'join-error') { const e = new Error(m.reason || 'Não foi possível entrar'); e.needPassword = !!m.needPassword; if (!done) { done = true; reject(e); } ws.close(); }
+        else if (m.t === 'lobby' || m.t === 'lobby:go') { if (this.onLobby) this.onLobby(m); }
         else if (this.G.started) this.handle(m);
       };
     });
+  }
+
+  // Sai da sala (ex.: botão "Sair" do lobby) sem o aviso de "desconectado".
+  disconnect() {
+    this.online = false; this.isHost = true; this.id = 'local'; this.onLobby = null;
+    clearInterval(this._timeTimer);
+    if (this.ws) { try { this.ws.close(); } catch { /* ok */ } this.ws = null; }
+  }
+
+  // Acerto de relógio com o servidor (estilo NTP): manda a hora local, o servidor devolve a dele;
+  // a amostra com o menor ping é a mais confiável. Repete de tempos em tempos.
+  _startTimeSync() {
+    this.timeSamples = [];
+    clearInterval(this._timeTimer);
+    let burst = 0;
+    const ping = () => this.send({ t: 'time', c: Date.now() });
+    ping();
+    this._timeTimer = setInterval(() => {
+      if (!this.online) { clearInterval(this._timeTimer); return; }
+      if (burst < 6 || (burst % 25) === 0) ping(); // 6 rápidas no começo, depois 1 a cada ~10 s
+      burst++;
+    }, 400);
+  }
+  _timeReply(m) {
+    const now = Date.now();
+    if (!Number.isFinite(m.c) || !Number.isFinite(m.s) || m.c > now) return;
+    const rtt = now - m.c, offset = m.s + rtt / 2 - now;
+    this.timeSamples = (this.timeSamples || []).concat({ rtt, offset }).slice(-8);
+    const best = this.timeSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+    this.rtt = best.rtt;
+    setClockOffset(best.offset);
   }
 
   handle(m) {
@@ -67,7 +104,7 @@ export class Net {
         const wasHost = this.isHost;
         this.isHost = m.host === this.id;
         if (this.isHost && !wasHost) G.hud.msg('Você agora é o host');
-        if (!this.isHost && m.boat) G.boat.netTarget = m.boat;
+        if (!this.isHost && m.boat) { G.boat.netTarget = m.boat; G.boat.netAt = performance.now(); }
         for (const id in m.players) {
           if (id === this.id) continue;
           let r = this.remotes.get(id);
@@ -144,7 +181,34 @@ export class Net {
       const pill = makePill(decodePill(ap.slice(2))), holder = new THREE.Group();
       holder.add(pill); holder.scale.setScalar(PILL_SCALE);
       r.mesh.add(holder); r.pill = holder; rig.visible = false;
+      r.wId = undefined; // remonta a arma na mão da pílula nova
+      pill.userData.onHands = () => { r.wId = undefined; }; // as mãos 3D chegaram depois: reencaixa
     } else rig.visible = true;
+  }
+
+  // Arma do aliado na mão (mesmo modelo e pegada da 3ª pessoa do jogador local); banjo vai no peito.
+  _remoteWeapon(r, s) {
+    const id = typeof s.w === 'string' ? s.w : '';
+    if (r.wId === id || !r.pill) return;
+    r.wId = id;
+    if (r.wMesh) { r.wMesh.parent && r.wMesh.parent.remove(r.wMesh); r.wMesh = null; }
+    if (!id) return;
+    let model = null; try { model = buildWeapon(id); } catch { model = null; }
+    if (!model) return;
+    if (model.flashMesh) model.flashMesh.visible = false;
+    const pill = r.pill.children[0], parts = pill.userData.parts, holder = new THREE.Group();
+    holder.add(model.group); r.wMesh = holder; r.wFlash = model.muzzle ? model.flashMesh : null;
+    if (id === 'banjo') {
+      parts.body.add(holder); holder.position.set(0.05, -0.45, 0.62); holder.rotation.set(0.15, Math.PI, 0); holder.scale.setScalar(1.15 / PILL_SCALE);
+    } else {
+      parts.hand.add(holder);
+      if (!fitWeaponToHand(pill, holder, model)) { holder.rotation.set(-Math.PI / 2, 0, Math.PI); holder.scale.setScalar(1.5 / PILL_SCALE); }
+    }
+  }
+  // clarão na boca da arma do aliado (o tiro dele chega pela rede)
+  remoteMuzzle(from) {
+    const r = this.remotes.get(from); if (!r || !r.wFlash) return;
+    r.wFlash.visible = true; r.flashT = 0.06;
   }
 
   // Código de aparência enviado junto com o estado do jogador local.
@@ -168,7 +232,7 @@ export class Net {
       let x = b.pos.x, y = b.pos.y, z = b.pos.z, yaw = pl.yaw;
       if (pl.aboard) { [x, z] = boat.toLocal(x, z); y -= boat.set.y; yaw -= boat.yaw; }
       const r2 = (v) => Math.round(v * 100) / 100;
-      this.send({ t: 'state', s: { p: [r2(x), r2(y), r2(z)], yaw: r2(yaw), ab: pl.aboard ? 1 : 0, sw: pl.swimming ? 1 : 0, sp: r2(Math.hypot(b.vel.x, b.vel.z)), dead: pl.dead ? 1 : 0, dn: pl.downed ? 1 : 0, mu: G.tools && G.tools.playT > 0 ? 1 : 0, vc: G.voice && G.voice.on ? 1 : 0, po: pl.anim ? pl.anim.pose : 'walk', pp: pl.anim ? Math.round(pl.anim.progress * 100) / 100 : 0, ar: pl.anim ? pl.anim.armed : 'none', tk: G.voice && G.voice.talking ? 1 : 0, ap: this.localLook() } });
+      this.send({ t: 'state', s: { p: [r2(x), r2(y), r2(z)], yaw: r2(yaw), ab: pl.aboard ? 1 : 0, sw: pl.swimming ? 1 : 0, sp: r2(Math.hypot(b.vel.x, b.vel.z)), dead: pl.dead ? 1 : 0, dn: pl.downed ? 1 : 0, mu: G.tools && G.tools.playT > 0 ? 1 : 0, vc: G.voice && G.voice.on ? 1 : 0, po: pl.anim ? pl.anim.pose : 'walk', pp: pl.anim ? Math.round(pl.anim.progress * 100) / 100 : 0, ar: pl.anim ? pl.anim.armed : 'none', tk: G.voice && G.voice.talking ? 1 : 0, ap: this.localLook(), cv: G.survival && G.survival.armor > 0 ? 1 : 0, w: G.combat.weaponId || '', bm: G.combat.buildMode || G.build.active ? 1 : 0, cr: pl.crouchK > 0.05 ? Math.round(pl.crouchK * 100) / 100 : 0 } });
       if (this.isHost) this.send({ t: 'boat', b: { x: r2(boat.x), z: r2(boat.z), yaw: Math.round(boat.yaw * 1000) / 1000, speed: r2(boat.speed), up: boat.sailUp, angle: boat.sailAngle } });
     }
     // Interpola os aliados.
@@ -190,8 +254,13 @@ export class Net {
         const vp = G.voice && G.voice.peers.get(id);
         pd.talk = vp && vp.speaking > 0 ? Math.min(1, (vp.level || 0) * 30) : s.tk ? 0.6 : 0; // boca no ritmo da voz
         pd.armed = typeof s.ar === 'string' ? s.ar : 'none'; pd.gunType = pd.armed === 'long' ? 'long' : 'pistol';
+        { const c = +s.cr || 0, prev = pd.crouch || 0; pd.crouch = prev + (c - prev) * Math.min(1, dt * 12); pd.crouchV = 0; } // aliado agachado
         const remotePose = s.sw ? 'swim' : s.dn ? 'crawl' : typeof s.po === 'string' ? s.po : 'walk';
         animatePill(r.pill.children[0], s.sp, dt, remotePose, +s.pp || 0); // mesma animação que o jogador vê
+        if (!!s.cv !== !!r.vest) { r.vest = !!s.cv; setPillVest(r.pill.children[0], r.vest); } // colete do aliado
+        this._remoteWeapon(r, s);
+        if (r.wMesh) r.wMesh.visible = !s.bm && !s.dead && !s.sw;
+        if (r.flashT > 0 && (r.flashT -= dt) <= 0 && r.wFlash) r.wFlash.visible = false;
       } else animateHumanoid(mesh, s.sp, dt, s.sw ? 'swim' : 'walk');
     }
   }

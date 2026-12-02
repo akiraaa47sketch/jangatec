@@ -4,23 +4,43 @@
 import * as THREE from '../three.js';
 import { mulberry32, hash2, rot } from '../core/util.js';
 import { CFG } from '../config.js';
-import { LOOT_CONFIG, generateCrateLoot, wreckFor, seabedCratesFor, seaSiteFor } from '../systems/loot.js';
+import { LOOT_CONFIG, generateCrateLoot, wreckFor, seabedCratesFor, seabedFindsFor, seaSiteFor, chunkHasIsland, WORLD_LOOT_PARAMS } from '../systems/loot.js';
 import { seabedHeight, makeSeabedChunk, makeFarSeabed, patchVortexDip } from './seabed.js';
 import { bakeStatic } from '../core/bake.js';
+import { viewReach } from '../core/lod.js';
 import { buildCamp } from './camp.js';
 import { buildScrapCamp } from './scrap.js';
-import { buildSeaTower, buildLeaningBuilding } from './seasites.js';
+import { buildSeaTower, buildLeaningBuilding, buildJunkTower, buildScrapShack } from './seasites.js';
 import { makePieceMesh, PIECES } from '../boat/pieces.js';
 import { makeHookTurretMesh } from './navalmodels.js';
 import { makePalm, makeRock, makeBush, makeGrassTufts } from './models.js';
+import { buildHeliWreck, wreckSpot } from './helicopter.js';
+import { ZONES, zoneOf } from '../systems/zones.js';
+import { IslandHill, makeHillMesh } from './islandterrain.js';
+import { ZONE_PAL, pickIslandType } from './islandtypes.js';
 import { woodTexture, woodBump, sandTexture, sandBump, grassTexture, thatchTexture, logWallTexture, metalTexture, clothTexture as clothTex, repeated, scaleBoxUVs } from './textures.js';
 
 const M = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra });
 const WOOD = [0x9b7242, 0x86623a, 0xb08a55, 0x6f5231];
 // Areia em gradiente: molhada/escura perto da água, seca/clara no alto (chave = dr do patamar).
-const SAND = { 7.5: 0x9a8d68, 6: 0xab9c72, 4.5: 0xbcab7c, 3: 0xcdb986, 1.5: 0xd8c48e, 0.5: 0xe0cc96, 0: 0xdcc891 };
+// desvio das ilhas: profundidade mínima sob a quilha, faixa de desvio suave (m), forças
+export const ISLAND_AVOID = { fullLevel: 0.9, depth: 1.25, soft: 10, push: 3.2, slide: 0.9 };
+const SAND = { 7.5: 0x9a8d68, 6: 0xab9c72, 4.5: 0xbcab7c, 3: 0xcdb986, 2.2: 0xb3a275, 1.5: 0xd8c48e, 1.1: 0xcdb986, 0.5: 0xe0cc96, 0.4: 0xd8c48e, 0: 0xdcc891 };
 // UVs em escala de mundo: texturas mantêm o mesmo tamanho em qualquer caixa.
-const box = (w, h, l, mat) => new THREE.Mesh(scaleBoxUVs(new THREE.BoxGeometry(w, h, l), w, h, l), mat);
+// Caixas do mesmo tamanho reaproveitam a geometria (as ilhas repetem muitas paredes/tábuas iguais).
+const _boxGeo = new Map();
+const box = (w, h, l, mat) => {
+  const k = `${w.toFixed(3)},${h.toFixed(3)},${l.toFixed(3)}`;
+  let g = _boxGeo.get(k);
+  if (!g) { g = scaleBoxUVs(new THREE.BoxGeometry(w, h, l), w, h, l); _boxGeo.set(k, g); }
+  const m = new THREE.Mesh(g, mat); m.userData.sharedGeo = true; return m;
+};
+// Libera da memória de vídeo as geometrias de algo que saiu do alcance (ilha, naufrágio, estrutura).
+// Antes só tirava da cena: numa viagem longa a memória de vídeo ia enchendo.
+function disposeGeometries(root) {
+  if (!root) return;
+  root.traverse((o) => { if ((o.isMesh || o.isLine || o.isPoints) && o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); });
+}
 let SHARED = null; // materiais texturizados compartilhados pelas ilhas
 function shared() {
   if (SHARED) return SHARED;
@@ -68,8 +88,8 @@ function plankFloor(w, l, r) {
   return g;
 }
 export const DEBRIS = [
-  { nome: 'Parede de madeira', w: 6, real: true, pieceType: 'parede', size: [2, 2, 0.14], make: (r) => plankWall(2, 2, 0.14, WOOD[0], r) },
-  { nome: 'Meia parede de madeira', w: 3, real: true, pieceType: 'parede', size: [2, 1, 0.14], make: (r) => plankWall(2, 1, 0.14, WOOD[1], r) },
+  { nome: 'Parede de madeira', w: 8, real: true, pieceType: 'parede', size: [2, 2, 0.14], make: (r) => plankWall(2, 2, 0.14, WOOD[0], r) },
+  { nome: 'Meia parede de madeira', w: 4, real: true, pieceType: 'parede', size: [2, 1, 0.14], make: (r) => plankWall(2, 1, 0.14, WOOD[1], r) },
   { nome: 'Parede de plástico', w: 4, real: true, pieceType: 'parede_plastico', size: [1, 2, 0.06], make: (r) => {
     const g = new THREE.Group(), c = [0x3c8fd6, 0xe8e6df, 0x3ca35a, 0xe2a23a][(r() * 4) | 0];
     const panel = box(1, 2, 0.04, new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.35, clearcoat: 0.4, transparent: true, opacity: 0.92 })); g.add(panel);
@@ -82,6 +102,8 @@ export const DEBRIS = [
     return g; } },
   { nome: 'Chão de madeira', w: 6, real: true, pieceType: 'piso', size: [2, 0.15, 2], make: (r) => plankFloor(2, 2, r) },
   { nome: 'Chão grande de madeira', w: 2, real: true, pieceType: 'piso', size: [3, 0.15, 3], make: (r) => plankFloor(3, 3, r) },
+  // a mesma plataforma grande da ilha inicial (6 × 6 m, encaixa nos espaços do convés): rara no mar
+  { nome: 'Plataforma de madeira', w: 5, real: true, pieceType: 'piso', size: PIECES.piso.size, make: () => makePieceMesh('piso') },
   { nome: 'Chão de metal', w: 2, real: true, sinks: true, pieceType: 'chapa', size: [2, 0.08, 2], make: () => {
     const geo = new THREE.BoxGeometry(2, 0.06, 2); const m = new THREE.Mesh(scaleBoxUVs(geo, 2, 0.06, 2), ironMat());
     const g = new THREE.Group(); g.add(m); for (let i = -4; i <= 4; i++) { const ridge = box(0.04, 0.02, 1.9, ironMat()); ridge.position.set(i * 0.22, 0.04, 0); g.add(ridge); } return g; } },
@@ -101,28 +123,50 @@ export const DEBRIS = [
   // flutuadores: ajudam a jangada a boiar (embaixo do convés)
   { nome: 'Barril', w: 2, real: true, pieceType: 'bloco', size: [1.3, 1.3, 1.3], make: () => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.3, 14), plankMat(0x7a4f2a)); m.rotation.z = Math.PI / 2; g.add(m); for (const x of [-0.45, 0.45]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.555, 0.03, 4, 18), M(0x4b4f55, { metalness: 0.7 })); hoop.rotation.y = Math.PI / 2; hoop.position.x = x; g.add(hoop); } return g; } },
   { nome: 'Boia', w: 1, real: true, pieceType: 'bloco', size: [1.1, 1.1, 1.1], make: () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), M(0xf07a1e, { roughness: 0.6 })); g.add(b); const band = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 6, 20), M(0xf3efe6)); band.rotation.x = Math.PI / 2; g.add(band); return g; } },
+  // pranchões longos: 6 × 2 m e 5 × 3 m (bons para alongar a jangada ou fazer pontes)
+  { nome: 'Prancha de madeira 6×2', w: 4, real: true, pieceType: 'piso', size: [2, 0.15, 6], make: (r) => plankFloor(2, 6, r) },
+  { nome: 'Madeira 5×3', w: 3, real: true, pieceType: 'piso', size: [3, 0.15, 5], make: (r) => plankFloor(3, 5, r) },
   { nome: 'Palete', w: 2, real: true, pieceType: 'piso', size: [1.6, 0.2, 1.3], make: (r) => { const g = new THREE.Group(), m = plankMat(WOOD[(r() * 4) | 0]); for (let i = -2; i <= 2; i++) { const s = box(1.6, 0.04, 0.2, m); s.position.set(0, 0.08, i * 0.27); g.add(s); } for (const x of [-0.7, 0, 0.7]) { const run = box(0.14, 0.13, 1.3, plankMat(WOOD[3])); run.position.set(x, -0.03, 0); g.add(run); } return g; } },
 ];
-// Paredes, vigas, guarda-corpo e escada um pouquinho maiores (+8%): colisão e modelo crescem juntos.
+// Paredes bem maiores (largura × 1,45, altura × 1,35); vigas, guarda-corpo e escada +8%.
+// Colisão e modelo crescem juntos (escala no modelo + size).
+const WALL_TYPES = ['parede', 'parede_plastico', 'parede_ferro'];
 for (const d of DEBRIS) {
-  if (!['parede', 'parede_plastico', 'parede_ferro', 'suporte', 'escada'].includes(d.pieceType)) continue;
-  const k = 1.08, make = d.make;
-  d.size = d.size.map((v) => v * k);
-  d.make = (r) => { const g = new THREE.Group(), m = make(r); m.scale.multiplyScalar(k); g.add(m); return g; };
+  if (![...WALL_TYPES, 'suporte', 'escada'].includes(d.pieceType)) continue;
+  const wall = WALL_TYPES.includes(d.pieceType) && d.nome !== 'Guarda-corpo';
+  const k = wall ? [1.45, 1.35, 1.15] : [1.08, 1.08, 1.08], make = d.make;
+  d.size = d.size.map((v, i) => v * k[i]);
+  d.make = (r) => { const g = new THREE.Group(), m = make(r); m.scale.set(k[0], k[1], k[2]); g.add(m); return g; };
 }
 const DEBRIS_W = DEBRIS.reduce((s, d) => s + d.w, 0);
 // Props que vêm do loot (não aparecem soltos no mar): carregue e solde na jangada como qualquer peça.
 // noBake: o modelo tem partes que se mexem (a torreta gira e levanta o lançador).
 export const PROPS = {
   torreta: { nome: 'Torreta-arpão', real: true, noBake: true, pieceType: 'gancho', size: [0.8, 1.1, 1.0], make: () => makeHookTurretMesh() },
+  // canhões também são props: nunca vão para a mochila — carregue até a jangada e solde
+  canhao: { nome: 'Canhão improvisado', real: true, noBake: true, pieceType: 'canhao', size: PIECES.canhao.size, make: () => makePieceMesh('canhao') },
+  canhao_ferro: { nome: 'Canhão de ferro', real: true, noBake: true, pieceType: 'canhao_ferro', size: PIECES.canhao_ferro.size, make: () => makePieceMesh('canhao_ferro') },
 };
+// achados do fundo do mar: o mesmo prop, mas já nasce deitado na areia (afunda)
+const FIND_PROPS = { canhao: { ...PROPS.canhao, sinks: true }, canhao_ferro: { ...PROPS.canhao_ferro, sinks: true }, gancho: { ...PROPS.torreta, sinks: true } };
+export const ISLAND_CANNON_CHANCE = 0.2;
+const LID_OPEN = 1.85; // ângulo da tampa aberta (rad): tomba bem para trás
+let _glowTex = null;
+function glowTex() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,240,190,1)'); r.addColorStop(0.35, 'rgba(255,200,90,0.55)'); r.addColorStop(1, 'rgba(255,170,40,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return (_glowTex = new THREE.CanvasTexture(c));
+}
+const FIND_PROP_KIND = { canhao: 'canhao', canhao_ferro: 'canhao_ferro', gancho: 'torreta' };
 
 export class World {
   constructor(G, seed) {
     this.G = G; this.seed = seed;
     this.chunks = new Map();
     this.collected = new Set(); // ids de detritos coletados / caixotes abertos / inimigos mortos
-    this.debris = []; this.islands = []; this.crates = []; this.wrecks = [];
+    this.debris = []; this.islands = []; this.crates = []; this.wrecks = []; this.finds = [];
     this.farSeabed = makeFarSeabed(); G.scene.add(this.farSeabed);
     this.crateStates = new Map();
     // Objetos físicos e posições de peças colocadas, inclusive em chunks já descarregados.
@@ -130,14 +174,19 @@ export class World {
     this.placedStates = new Map();
     this.remoteCarries = new Map();
     this.weldedStates = new Map();
+    this.hills = []; // morros das ilhas carregadas (entram no chão do fundo do mar)
   }
 
   updateFloodLevel(level) {
     // Baús dos naufrágios só abrem fora d'água.
     for (const w of this.wrecks) for (const c of w.crates) c.submerged = level > c.y + 0.3;
     for (const c of this.crates) if (c.sea) c.submerged = level > c.y + 0.3;
+    for (const f of this.finds) { f.submerged = level > f.y + 0.3; f.ring.visible = !f.submerged; }
     for (const island of this.islands) {
-      for (const layer of island.landLayers) layer.mesh.visible = level < layer.top;
+      // O patamar continua visível um tempo debaixo d'água (a água rasa é translúcida). Antes ele
+      // sumia no instante em que a água passava do topo: o chão inteiro da ilha desaparecia de uma
+      // vez e parecia que a enchente tinha "teleportado" para o nível máximo.
+      for (const layer of island.landLayers) layer.mesh.visible = level < layer.top + 1.6;
       const tier = island.allItems.filter((item) => item.floodTop == null || item.floodTop > level);
       const changed = island.floodTier !== tier.length;
       island.flooded = level >= island.maxGround;
@@ -148,8 +197,31 @@ export class World {
       this.G.physics.addStaticSet(island.set);
     }
   }
-  seabedHeight(x, z) { return seabedHeight(this.seed, x, z); }
-  difficulty(x, z) { return Math.min(4, Math.floor(Math.hypot(x, z) / 320)); }
+  // chão do fundo: o terreno do mar + os morros das ilhas (na seca dá para subir a pé até o topo)
+  seabedHeight(x, z) {
+    let h = seabedHeight(this.seed, x, z);
+    for (const hl of this.hills) {
+      if (Math.abs(x - hl.x) > hl.maxR || Math.abs(z - hl.z) > hl.maxR) continue;
+      const v = hl.height(x, z); if (v > h) h = v;
+    }
+    return h;
+  }
+  difficulty(x, z) { return Math.min(4, Math.floor(Math.hypot(x, z) / WORLD_LOOT_PARAMS.diffStep)); }
+
+  // Compila os materiais do que acabou de ser criado em segundo plano e só mostra quando estiver
+  // pronto (os trechos carregam longe, na neblina). Antes os shaders novos eram compilados no primeiro
+  // desenho, travando o quadro.
+  _compileHidden(objs) {
+    const G = this.G, r = G.renderer;
+    if (!r || !r.compileAsync) return;
+    for (const o of objs) {
+      if (!o || !o.visible) continue;
+      o.visible = false; o.userData.compiling = true;
+      let shown = false; const show = () => { if (!shown) { shown = true; o.visible = true; o.userData.compiling = false; } };
+      try { r.compileAsync(o, G.camera, G.scene).then(show, show); } catch { show(); }
+      setTimeout(show, 1500); // garantia: nunca fica escondido
+    }
+  }
 
   ensureStarterIsland() {
     const key = '0,1';
@@ -161,9 +233,16 @@ export class World {
     const G = this.G, S = CFG.chunk, R = G.loadRadius || CFG.loadRadius; // distância de visão (opções gráficas)
     for (const crate of this.crates) {
       // mola amortecida: a tampa abre com um tranco e quica um pouco
-      crate.openV = (crate.openV || 0) + (((crate.opened ? 1 : 0) - crate.openT) * 110 - crate.openV * 11) * dt;
-      crate.openT += crate.openV * dt;
-      crate.lid.rotation.x = -1.25 * Math.max(-0.02, crate.openT);
+      // (antes: openV começava indefinido → NaN na 1ª conta → a tampa virava um borrão gigante na tela)
+      const v0 = Number.isFinite(crate.openV) ? crate.openV : 0, t0 = Number.isFinite(crate.openT) ? crate.openT : (crate.opened ? 1 : 0);
+      crate.openV = v0 + (((crate.opened ? 1 : 0) - t0) * 110 - v0 * 11) * dt;
+      crate.openT = t0 + crate.openV * dt;
+      crate.lid.rotation.x = -LID_OPEN * Math.max(-0.02, crate.openT);
+      if (crate.glow) { // brilho dourado saindo de dentro do baú recém-aberto
+        const gl = crate.glow, u = (gl.userData.t += dt) / 1.5;
+        if (u >= 1) { crate.mesh.remove(gl); gl.material.dispose(); crate.glow = null; }
+        else { gl.material.opacity = Math.sin(Math.min(1, u * 4) * Math.PI / 2) * (1 - u) * 0.95; gl.scale.setScalar(0.9 + u * 0.9); gl.position.y = 0.45 + u * 0.35; }
+      }
     }
     // Fogueiras dos acampamentos tremulam.
     for (const isl of this.islands) if (isl.fire) {
@@ -174,6 +253,11 @@ export class World {
         flame.rotation.y = t * (1.5 + i);
       });
     }
+    // Destroços do helicóptero: fogo e fumaça (só perto, para não gastar à toa).
+    for (const isl of this.islands) if (isl.wreck) {
+      const cam = G.camera.position;
+      if (Math.hypot(cam.x - isl.x, cam.z - isl.z) < 220) isl.wreck.update(dt, G.startup ? G.startup.waterLevel : 0);
+    }
     // Vento: a copa das palmeiras balança de leve (defasada por palmeira).
     for (const isl of this.islands) for (const p of isl.palms || []) {
       const u = p.userData;
@@ -183,6 +267,11 @@ export class World {
     // Carrega em volta da jangada E do jogador (no fundo seco dá para se afastar a pé).
     const pp = G.player ? G.player.body.pos : G.boat;
     const centers = [[Math.round(G.boat.x / S), Math.round(G.boat.z / S)], [Math.round(pp.x / S), Math.round(pp.z / S)]];
+    // navegando: carrega também um trecho À FRENTE da jangada (o que vem pela proa aparece antes)
+    if (G.boat.speed > 0.4) {
+      const fx = Math.sin(G.boat.yaw), fz = Math.cos(G.boat.yaw), ahead = S * 1.6;
+      centers.push([Math.round((G.boat.x + fx * ahead) / S), Math.round((G.boat.z + fz * ahead) / S)]);
+    }
     // o host também carrega em volta dos aliados: é ele quem simula os inimigos das ilhas deles
     if (G.net && G.net.online && G.net.isHost) for (const r of G.net.remotes.values()) {
       if (!r.mesh || !r.mesh.parent) continue;
@@ -197,15 +286,51 @@ export class World {
       const d = i * i + j * j;
       if (d < bd) { bd = d; best = [key, ccx + i, ccz + j]; }
     }
-    if (best) this.chunks.set(best[0], this.makeChunk(best[1], best[2]));
+    if (best) {
+      const ch = this.makeChunk(best[1], best[2]);
+      this.chunks.set(best[0], ch);
+      this._compileHidden([ch.seabed, ch.island && ch.island.group, ch.wreck && ch.wreck.group, ch.site && ch.site.group]);
+    }
     this.farSeabed.position.set(pp.x, this.farSeabed.position.y, pp.z);
     this.farSeabed.visible = (G.startup ? G.startup.waterLevel : 1) < -3; // só faz falta com o mar seco
+    this._cullView();
     for (const [key, ch] of this.chunks) {
       const carryingDebris = ch.debris.some((obj) => obj.carriedBy);
       const far = centers.every(([ccx, ccz]) => Math.abs(ch.cx - ccx) > R + 1 || Math.abs(ch.cz - ccz) > R + 1);
       if (!carryingDebris && far) {
         this.dropChunk(ch);
         this.chunks.delete(key);
+      }
+    }
+  }
+
+  // Desenha menos nas laterais e mais à frente (core/lod.js → viewReach). Só mexe na visibilidade
+  // do grupo inteiro de cada coisa do chunk; peças soltas (destroços) escondem só as malhas filhas,
+  // porque o "visible" da raiz delas é usado pela construção (pegar/carregar).
+  _cullView() {
+    const G = this.G, S = CFG.chunk;
+    // fundo do mar: a água funda é quase opaca (6% de transparência), então de longe ele só aparece
+    // com o mar seco; destroços soltos são pequenos e somem antes da neblina
+    const dry = (G.startup ? G.startup.waterLevel : 0) < -3, bedCap = dry ? Infinity : 110 * (G.viewScale || 1);
+    const debrisCap = 120 * (G.viewScale || 1);
+    const set = (o, x, z, r, cap) => {
+      if (!o || o.userData.compiling) return;
+      const v = viewReach(G, x, z, r, cap);
+      if (o.visible !== v) o.visible = v;
+    };
+    for (const ch of this.chunks.values()) {
+      if (ch.seabed) set(ch.seabed, ch.cx * S, ch.cz * S, S * 0.71, bedCap);
+      if (ch.island) set(ch.island.group, ch.island.x, ch.island.z, (ch.island.R || 20) + 12);
+      if (ch.site) set(ch.site.group, ch.site.x, ch.site.z, 30);
+      if (ch.wreck) set(ch.wreck.group, ch.wreck.x, ch.wreck.z, 20);
+      for (const d of ch.debris) {
+        if (!d.mesh || d.mesh.isMesh) continue;
+        const v = d.placed || d.welded || d.carriedBy ? true : viewReach(G, d.mesh.position.x, d.mesh.position.z, 4, debrisCap); // na jangada/na mão: sempre
+        if (d._cullV === v) continue;
+        d._cullV = v;
+        if (!v) d._cullHid = d.mesh.children.filter((c) => c.visible); // lembra o que estava à mostra (contorno etc. fica como estava)
+        for (const c of d._cullHid || []) c.visible = v;
+        if (v) d._cullHid = null;
       }
     }
   }
@@ -236,9 +361,10 @@ export class World {
           `i${cx},${cz}`, ox + (r() - 0.5) * 30, oz + (r() - 0.5) * 30, r, starterIsland
         );
         if (starterIsland) this.addStarterDeckParts(ch);
+        else this.makeIslandCannon(ch, cx, cz);
       }
     }
-    const n = 4 + ((r() * 4) | 0);
+    const n = 1 + ((r() * 3) | 0); // mar escasso: 1–3 destroços por chunk (era 4–7)
     ch.seabed = makeSeabedChunk(this.seed, cx, cz);
     { const terrain = ch.seabed.children[0]; bakeStatic(ch.seabed, { keep: (o) => o === terrain }); }
     ch.seabed.traverse((o) => { if (o.isMesh) patchVortexDip(o.material); }); // fundo afunda sob o redemoinho
@@ -248,6 +374,7 @@ export class World {
     const site = seaSiteFor(this.seed, cx, cz);
     if (site) ch.site = this.makeSeaSite(ch, site);
     ch.seaCrates = this.makeSeaCrates(cx, cz);
+    this._findChunk = ch; ch.finds = this.makeSeabedFinds(cx, cz); this._findChunk = null;
     for (let i = 0; i < n; i++) {
       // Sempre consome o RNG na mesma ordem para manter o determinismo.
       const x = ox + (r() - 0.5) * S, z = oz + (r() - 0.5) * S;
@@ -257,6 +384,7 @@ export class World {
       const id = `d${cx},${cz},${i}`;
       if (ch.island && Math.hypot(x - ch.island.x, z - ch.island.z) < ch.island.R + 9) continue;
       if (ch.site && Math.hypot(x - ch.site.x, z - ch.site.z) < 16) continue;
+      if (this.islands.some((isl) => isl.R > 30 && Math.hypot(x - isl.x, z - isl.z) < isl.R + 9)) continue; // complexo militar invade os vizinhos
       this.spawnDebris(ch, id, def, x, z, lr);
     }
     return ch;
@@ -402,7 +530,7 @@ export class World {
       starter: cid === LOOT_CONFIG.starterCache.id,
       opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0,
     };
-    lid.rotation.x = -1.25 * c.openT;
+    lid.rotation.x = -LID_OPEN * c.openT;
     this.crates.push(c);
     return c;
   }
@@ -412,11 +540,11 @@ export class World {
   makeSeaSite(ch, st) {
     const G = this.G, id = `${st.kind === 'predio' ? 'p' : 'q'}${st.cx},${st.cz}`;
     const ctx = { x: st.x, z: st.z, yaw: st.yaw, r: st.rng, id, destroyed: this.collected, seabed: (x, z) => this.seabedHeight(x, z) };
-    const b = st.kind === 'predio' ? buildLeaningBuilding(ctx) : buildSeaTower(ctx);
+    const b = st.kind === 'predio' ? buildLeaningBuilding(ctx) : st.kind === 'tralha' ? buildJunkTower(ctx) : st.kind === 'barraco' ? buildScrapShack(ctx) : buildSeaTower(ctx);
     const { group, set, solids } = b;
     const isl = {
       id, x: st.x, z: st.z, R: b.R, diff: st.diff, group, set, solids, crates: [], enemies: [], palms: [],
-      seaSite: st.kind, siteType: st.kind === 'predio' ? 'predio' : 'seatower', siteCenter: b.center || [0, 0],
+      seaSite: st.kind, siteType: st.kind === 'predio' ? 'predio' : st.kind === 'torre' ? 'seatower' : st.kind, zone: zoneOf(st.diff).id, siteCenter: b.center || [0, 0],
       cx: b.center ? st.x + b.center[0] : st.x, cz: b.center ? st.z + b.center[1] : st.z,
       rooms: b.rooms, towers: b.towers, spawnSpots: b.spawnSpots, ladders: b.ladders, landLayers: [], allItems: set.items.slice(),
       maxGround: Infinity, floodTier: null, minY: set.y - 2.5, block: b.block,
@@ -425,7 +553,7 @@ export class World {
       const c = this._crate(group, `${id.replace('q', 'p')}c${i}`, lx, 0.55, lz, st.x, set.y, st.z, st.diff, st.rng() * 3);
       if (c) isl.crates.push(c);
     });
-    if (st.kind === 'predio') b.debrisSpots.forEach(([x, z], i) => { // peças para a jangada largadas na sala
+    if (st.kind === 'predio' || st.kind === 'barraco') b.debrisSpots.forEach(([x, z], i) => { // peças para a jangada largadas na sala
       let pick = st.rng() * DEBRIS_W, def = DEBRIS[0];
       for (const d of DEBRIS) { pick -= d.w; if (pick <= 0) { def = d; break; } }
       if (i < 1 || st.rng() < 0.7) this.spawnDebris(ch, `${id}d${i}`, def, x, z, mulberry32(hash2(this.seed ^ 0x1d, st.cx * 53 + i, st.cz)), b.floorY + 0.35);
@@ -445,64 +573,109 @@ export class World {
     return isl;
   }
 
+  // Encosta da ilha: pedras grandes (ilhas rochosas) e a tralha da praia de cada modelo (troncos,
+  // botes virados, barris, ouriços tcheco, placas, cristais…). Só decoração (sem colisão).
+  _beachDecor(group, hill, itype, dec, gy) {
+    const BM = this._beachMats || (this._beachMats = {
+      log: M(0x8a6f50), dark: M(0x4a3a2a), iron: M(0x34363a, { metalness: 0.6, roughness: 0.5 }), steel: M(0x6a6f73, { metalness: 0.6, roughness: 0.45 }),
+      rubber: M(0x1c1c1e), yellow: M(0xe8b828), boat: M(0x9b5a3a), drum: M(0x9a3b2a, { metalness: 0.4, roughness: 0.6 }),
+      shard: new THREE.MeshStandardMaterial({ color: 0x9cff7a, emissive: 0x5cff3a, emissiveIntensity: 1.8, roughness: 0.3 }),
+    });
+    // ponto na encosta: s = distância a partir da beira do platô (m)
+    const at = (a, s) => { const d = hill.plateau(a) + s, lx = Math.cos(a) * d, lz = Math.sin(a) * d; return [lx, hill.height(hill.x + lx, hill.z + lz) - gy, lz]; };
+    const put = (mesh, a, s, dy = 0, tilt = 0.25) => { const [lx, ly, lz] = at(a, s); mesh.position.set(lx, ly + dy, lz); mesh.rotation.order = 'YXZ'; mesh.rotation.y = dec() * 6.28; mesh.rotation.x += (dec() - 0.5) * tilt; group.add(mesh); return mesh; };
+    for (let i = 0, n = itype.boulders || 0; i < n; i++) { // pedras grandes cravadas na encosta
+      const rock = makeRock(dec, 0.9 + dec() * 1.3); put(rock, dec() * 6.28, hill.W * (0.12 + dec() * 0.45), -0.2, 0.5);
+    }
+    const W = hill.W, n = 3 + ((dec() * 4) | 0);
+    for (let i = 0; i < n; i++) {
+      const a = dec() * 6.28, s = W * (0.06 + dec() * 0.26);
+      switch (itype.beach) {
+        case 'drift': { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.6 + dec() * 2, 7), dec() < 0.5 ? BM.log : BM.dark); l.rotation.z = Math.PI / 2; put(l, a, s, 0.1, 0.1); break; }
+        case 'boats': { if (i > 1) break; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.6, 12, 1, true, 0, Math.PI), BM.boat); b.material.side = THREE.DoubleSide; b.rotation.z = Math.PI / 2; put(b, a, s, 0.02, 0.1); break; }
+        case 'barrels': { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.88, 12), dec() < 0.5 ? BM.drum : BM.dark); b.rotation.z = Math.PI / 2; put(b, a, s, 0.28, 0.1); break; }
+        case 'rocks': { put(makeRock(dec, 0.4 + dec() * 0.6), a, s, 0, 0.4); break; }
+        case 'balls': { const g = new THREE.Group(); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), BM.iron); b.position.set((dec() - 0.5) * 0.8, 0.13, (dec() - 0.5) * 0.8); g.add(b); }
+          if (i === 0) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.9, 10), BM.iron); c.rotation.z = Math.PI / 2 - 0.1; c.position.y = 0.2; g.add(c); } put(g, a, s, 0, 0.1); break; }
+        case 'junk': { const t = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.13, 8, 14), BM.rubber); t.rotation.x = Math.PI / 2 - 0.2; put(t, a, s, 0.12, 0.2);
+          const sh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.03, 0.8), BM.drum); put(sh, a + 0.15, s + 1, 0.05, 0.4); break; }
+        case 'hedgehog': { const g = new THREE.Group(); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), BM.steel); b.rotation.set(k === 0 ? 0.95 : 0, 0, k === 1 ? 0.95 : k === 2 ? -0.95 : 0); if (k === 2) b.rotation.y = Math.PI / 2; g.add(b); }
+          put(g, a, W * (0.25 + dec() * 0.3), 0.45, 0.2); break; }
+        case 'signs': { if (i > 2) break; const g = new THREE.Group(); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 5), BM.steel); p.position.y = 0.7; g.add(p);
+          const t = new THREE.Mesh(new THREE.CircleGeometry(0.38, 3), BM.yellow); t.material.side = THREE.DoubleSide; t.rotation.z = Math.PI / 2; t.position.y = 1.55; g.add(t); put(g, a, s, 0, 0.1); break; }
+        case 'shards': { const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.25 + dec() * 0.3), BM.shard); c.scale.y = 1.8; put(c, a, s, 0.25, 0.6); break; }
+        default: break;
+      }
+    }
+  }
+
   makeIsland(id, x, z, r, starterIsland = false) {
-    const G = this.G, R = starterIsland ? 15 + r() * 3 : 9 + r() * 6, diff = this.difficulty(x, z);
+    const G = this.G, R0 = starterIsland ? 15 + r() * 3 : 9 + r() * 6, diff = this.difficulty(x, z);
     const islandElevation = starterIsland ? 0 : 2.7;
-    // acampamento: forte de troncos, cabana, ou (ilhas grandes) forte de SUCATA com torres de morteiro
     const siteRoll = r();
-    // mais longe na rota = bases mais perigosas; base militar só no fim (dificuldade 3+) em ilha grande
-    const SITES = [
-      [['hut', 1], ['tendas', 1]],
-      [['hut', 1], ['tendas', 1], ['fort', 1], ['vigia', 1]],
-      [['fort', 1], ['vigia', 1], ['bunker', 1.2]],          // sucata agora fica no meio do mar (seasites.js)
-      [['bunker', 1], ['vigia', 0.6], ['fort', 0.6], ['militar', 1.6]],
-      [['bunker', 0.7], ['fort', 0.4], ['militar', 2.4]],
-    ][diff];
-    const MIN_R = { scrap: 11.5, militar: 12, bunker: 10 };
-    const options = SITES.filter(([t]) => R >= (MIN_R[t] || 0)), totalW = options.reduce((a, [, w]) => a + w, 0);
-    let siteType = null;
-    if (!starterIsland) { let roll = siteRoll * totalW; for (const [t, w] of options) { roll -= w; if (roll <= 0) { siteType = t; break; } } siteType = siteType || options[options.length - 1][0]; }
+    // ZONAS (systems/zones.js) e MODELOS DE ILHA (world/islandtypes.js): 10 por zona, cada um com
+    // formato, cores, vegetação, tralhas da praia e acampamento próprios
+    const zone = starterIsland ? ZONES.pirata : zoneOf(diff);
+    // o complexo militar ocupa ~40 m de raio: só em chunk sem ilha nos vizinhos
+    const cm = /^i(-?\d+),(-?\d+)$/.exec(id), lonely = !!cm && [-1, 0, 1].every((i) => [-1, 0, 1].every((j) => (!i && !j) || !chunkHasIsland(this.seed, +cm[1] + i, +cm[2] + j)));
+    const itype = starterIsland ? null : pickIslandType(zone.id, diff, siteRoll, lonely);
+    const siteType = itype ? itype.site : null;
+    // forma/visual com RNG próprio (não muda a ordem do `r` da ilha)
+    const vr = mulberry32(hash2(this.seed ^ 0x51a7c3, Math.round(x * 3), Math.round(z * 3)));
+    const span = (a, f = 1) => (a ? a[0] + (a[1] - a[0]) * vr() : 0) * f;
+    const CAMP_R = { hut: 5, tendas: 5.6, vigia: 6, fort: 7.9, bunker: 6, scrap: 8.6, militar: 44, lab: 8.2,
+      farol: 6.6, naufragio: 6.8, taverna: 6.6, vila: 7.4, tesouro: 6.4, canhoneira: 6.2,
+      radar: 6.8, heliponto: 7.4, quartel: 7.0, deposito: 7.6, trincheira: 6.8, artilharia: 7.2, comunicacoes: 6.6,
+      ovni: 8.2, domo: 6.8, criogenia: 6.4, antenas: 6.6, reator: 7.0, quarentena: 6.8, monolito: 7.0 };
+    const campR = CAMP_R[siteType] || 5;
+    const R = starterIsland ? R0 : Math.max(span(itype.R), campR + 2.2);
     const group = new THREE.Group(); group.position.set(x, islandElevation, z);
-    const set = { x, z, yaw: 0, y: islandElevation, radius: R + 8, items: [] };
     const solids = [];
     const addSolid = (m) => { group.add(m); solids.push(m); };
     const landLayers = [];
-    // O terreno é composto por patamares baixos que podem desaparecer sob a maré.
-    for (const [dr, top] of [[7.5, -1.55], [6, -1.2], [4.5, -0.85], [3, -0.5], [1.5, -0.15], [0.5, 0.2], [0, 0.55]]) {
-      const worldTop = islandElevation + top;
-      const radius = R + dr, thickness = 0.35;
-      const sand = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, thickness, 40),
-        M(SAND[dr], { map: repeated(sandTexture(), radius * 0.45), bumpMap: repeated(sandBump(), radius * 0.45), bumpScale: 1.4 })
-      );
-      sand.position.y = top - thickness / 2;
-      addSolid(sand);
-      const collider = {
-        type: 'cyl', x: 0, y: top - thickness / 2, z: 0,
-        hx: radius, hy: thickness / 2, hz: radius, floodTop: worldTop,
-      };
-      set.items.push(collider);
-      landLayers.push({ mesh: sand, top: worldTop, dr });
+    // MORRO: platô plano (construções) + encosta suave até o fundo do mar, com contorno irregular
+    const pal = { ...ZONE_PAL[zone.id], ...((itype && itype.pal) || {}) };
+    const hill = new IslandHill(starterIsland
+      ? { x, z, R, top: 0.55, bed: -2.4, W: 9.5, prof: [[0, 0.55], [0.5, 0.02], [1.5, -0.32], [3, -0.67], [4.5, -1.02], [6, -1.37], [7.5, -1.72], [9.5, -2.4]], e: 0, la: 0.04, lk: 3, lp: vr() * 6.28, wa: 0, wp: 0 }
+      : { x, z, R, top: islandElevation + 0.55, bed: -7.4, W: span(itype.W), e: span(itype.e), ea: vr() * 6.28, la: span(itype.la), lk: itype.lk || 2 + ((vr() * 3) | 0), lp: vr() * 6.28, wa: 0.04 + vr() * 0.05, wp: vr() * 6.28,
+          mA: siteType === 'militar' ? 0.6 : (itype.rocky || 0) > 0.4 ? 1.2 + vr() * 1.0 : 0.45 + vr() * 0.65, mk: 2 + ((vr() * 4) | 0), mp: vr() * 6.28 });
+    const set = { x, z, yaw: 0, y: islandElevation, radius: starterIsland ? R + 8 : hill.maxR, items: [] };
+    {
+      const mesh = makeHillMesh(hill, pal, { grassK: (itype && itype.grassK) || (starterIsland ? 0.62 : { pirata: 0.8, militar: 0.74, z51: 0.7 }[zone.id]), rocky: (itype && itype.rocky) || 0, gy: islandElevation, seed: vr() * 10 });
+      addSolid(mesh); // tiro acerta o chão da ilha
     }
-    const grass = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.7, R * 0.72, 0.06, 32), M(0x6f9d4c, { map: repeated(grassTexture(), R * 0.35) }));
-    grass.position.y = 0.58; group.add(grass);
+    if (starterIsland) {
+      // Ilha inicial: os patamares continuam como COLISÃO (a inundação do começo cobre aos poucos),
+      // mas o visual é o morro liso
+      for (const [dr, top] of [[7.5, -1.55], [6, -1.2], [4.5, -0.85], [3, -0.5], [1.5, -0.15], [0.5, 0.2], [0, 0.55]]) {
+        const radius = R + dr;
+        set.items.push({ type: 'cyl', x: 0, y: top - 0.175, z: 0, hx: radius, hy: 0.175, hz: radius, floodTop: islandElevation + top });
+        landLayers.push({ mesh: { visible: true }, top: islandElevation + top, dr });
+      }
+    } else {
+      // núcleo do platô: bloqueia tiro/visão através da ilha (o chão em si é o morro, no fundo do mar)
+      set.items.push({ type: 'cyl', x: 0, y: (0.53 - 4) / 2, z: 0, hx: R, hy: (0.53 + 4) / 2, hz: R });
+      this.hills.push(hill);
+      // caixotes do fundo de chunks vizinhos que ficaram embaixo da encosta sobem para a superfície dela
+      for (const c of this.crates) if (c.sea && Math.abs(c.x - x) < hill.maxR && Math.abs(c.z - z) < hill.maxR) {
+        const hy = hill.height(c.x, c.z); if (hy > c.y) { c.y = hy; c.mesh.position.y = hy; }
+      }
+    }
     const TOP = 0.55;
-    landLayers.push({ mesh: grass, top: islandElevation + 0.61 });
     const addBox = (lx, lz, w, h, l, yaw, mat) => {
       const m = box(w, h, l, mat); m.position.set(lx, TOP + h / 2, lz); m.rotation.y = yaw; addSolid(m);
       set.items.push({ type: 'box', x: lx, y: TOP + h / 2, z: lz, hx: w / 2, hy: h / 2, hz: l / 2, yaw });
     };
     // Ruínas de casas montadas com módulos de parede (algumas faltando).
     const starterCratePositions = starterIsland
-      ? [[-R * 0.78, 0], [R * 0.78, -R * 0.22], [0, R * 0.78]]
+      // 5 caixas espalhadas em volta (a cada ~60°), fora do helicóptero (-45°) e da plataforma (-90°)
+      ? [[180, 0.74], [0, 0.76], [120, 0.7], [60, 0.72], [-140, 0.7]].map(([a, d]) => [Math.cos(a * Math.PI / 180) * R * d, Math.sin(a * Math.PI / 180) * R * d])
       : [];
     // acampamento (cabana ou forte) perto do meio; ruínas ficam longe dele
-    const CAMP_R = { hut: 5, tendas: 5.6, vigia: 6, fort: 7.9, bunker: 6, scrap: 8.6, militar: 9.6 };
-    const campR = CAMP_R[siteType] || 5;
     const campA = r() * 6.28, campD = r() * Math.max(0, R - campR - 1.4);
     const campC = [Math.cos(campA) * campD, Math.sin(campA) * campD];
     const nearCamp = (lx, lz, pad = 0) => !starterIsland && Math.hypot(lx - campC[0], lz - campC[1]) < campR + pad;
-    const houses = r() < 0.6 ? 1 : 0, wallMat = shared().plaster, crates = [];
+    const houses = r() < (itype && itype.ruins != null ? itype.ruins : 0.6) ? 1 : 0, wallMat = shared().plaster, crates = [];
     const houseCenters = [];
     for (let hI = 0; hI < houses; hI++) {
       let hx, hz;
@@ -545,8 +718,12 @@ export class World {
     if (starterIsland) {
       crates.splice(0, crates.length, ...starterCratePositions);
     }
+    // destroços do helicóptero da abertura (ilha inicial): nada nasce em cima deles
+    const wreckAt = starterIsland ? wreckSpot(R) : null;
+    const nearWreck = (lx, lz, pad) => !!wreckAt && Math.hypot(lx - wreckAt.x, lz - wreckAt.z) < 5.2 + pad;
     // Palmeiras.
-    const palms = 2 + ((r() * 3) | 0);
+    const areaK = starterIsland ? 1 : Math.min(2.2, Math.max(0.8, (R / 11) ** 1.6)); // ilhas maiores = mais vegetação
+    const palms = Math.round((2 + ((r() * 3) | 0)) * (itype && itype.palms != null ? itype.palms : zone.palms) * areaK); // Zona 51: sem palmeiras; militar: poucas
     const palmList = []; // palmeiras que balançam com o vento (ver update)
     const palmCenters = [];
     for (let i = 0; i < palms; i++) {
@@ -560,6 +737,7 @@ export class World {
           if (starterCratePositions.some(([cx, cz]) => Math.hypot(candidateX - cx, candidateZ - cz) < 3.8)) continue;
           if (houseCenters.some(([cx, cz]) => Math.hypot(candidateX - cx, candidateZ - cz) < 4.5)) continue;
           if (palmCenters.some(([cx, cz]) => Math.hypot(candidateX - cx, candidateZ - cz) < 4.5)) continue;
+          if (nearWreck(candidateX, candidateZ, 0.5)) continue;
           px = candidateX; pz = candidateZ; found = true; break;
         }
         if (!found) continue;
@@ -583,30 +761,31 @@ export class World {
         !(starterIsland && inStarterBuildClearance(lx, lz, pad)) &&
         !palmCenters.some(([cx, cz]) => Math.hypot(lx - cx, lz - cz) < 1.3) &&
         !starterCratePositions.some(([cx, cz]) => Math.hypot(lx - cx, lz - cz) < 1.6) &&
-        !houseCenters.some(([cx, cz]) => Math.hypot(lx - cx, lz - cz) < 3.6) && !nearCamp(lx, lz, pad);
+        !houseCenters.some(([cx, cz]) => Math.hypot(lx - cx, lz - cz) < 3.6) && !nearCamp(lx, lz, pad) && !nearWreck(lx, lz, pad);
       for (let i = 0, n = 6 + ((dec() * 5) | 0); i < n; i++) {
         const a = dec() * 6.283, d = R * (0.76 + dec() * 0.22), lx = Math.cos(a) * d, lz = Math.sin(a) * d, sz = 0.28 + dec() * 0.5;
         if (!free(lx, lz, 0.6)) continue;
-        const rock = makeRock(dec, sz); rock.position.set(lx, TOP + 0.02, lz); group.add(rock);
+        const rock = makeRock(dec, sz); rock.position.set(lx, Math.max(TOP, hill.height(x + lx, z + lz) - islandElevation) + 0.02, lz); group.add(rock);
       }
-      for (let i = 0, n = 2 + ((dec() * 3) | 0); i < n; i++) {
+      for (let i = 0, n = Math.round((3 + ((dec() * 4) | 0)) * (itype && itype.bushes != null ? itype.bushes : zone.bushes) * areaK); i < n; i++) {
         const a = dec() * 6.283, d = R * (0.3 + dec() * 0.4), lx = Math.cos(a) * d, lz = Math.sin(a) * d, rad = 0.35 + dec() * 0.3;
         if (!free(lx, lz, 1.2)) continue;
         const bush = makeBush(dec, rad); bush.position.set(lx, TOP + 0.05, lz); bush.rotation.y = dec() * 6.28; group.add(bush);
       }
       const tufts = [];
-      for (let i = 0, n = Math.round(R * R * 0.8); i < n; i++) {
+      for (let i = 0, n = Math.round(R * R * 0.8 * (itype && itype.tufts != null ? itype.tufts : zone.tufts) * (itype && itype.palms === 0 && itype.tufts == null ? 0 : 1)); i < n; i++) {
         const a = dec() * 6.283, d = Math.sqrt(dec()) * R * 0.68, lx = Math.cos(a) * d, lz = Math.sin(a) * d;
         if (free(lx, lz, 0.5)) tufts.push([lx, TOP + 0.06, lz]);
       }
       if (tufts.length) group.add(makeGrassTufts(dec, tufts));
+      if (itype) this._beachDecor(group, hill, itype, dec, islandElevation);
     }
-    let siteCenter = [0, 0], rooms = [], towers = [], spawnSpots = [], ladders = [];
+    let siteCenter = [0, 0], rooms = [], towers = [], spawnSpots = [], ladders = [], bossSpot = null, towerFrame = null;
     let fireRef = null;
     if (!starterIsland) {
       const campCtx = { group, set, addSolid, solidOnly: (m) => solids.push(m), TOP, cx: campC[0], cz: campC[1], yaw: r() * 6.28, r, shared: shared(), id, destroyed: this.collected };
       const camp = siteType === 'scrap' ? buildScrapCamp(campCtx) : buildCamp(siteType, campCtx);
-      siteCenter = camp.yard; rooms = camp.rooms; towers = camp.towers || [];
+      siteCenter = camp.yard; rooms = camp.rooms; towers = camp.towers || []; bossSpot = camp.bossSpot || null; towerFrame = camp.towerFrame || null;
       spawnSpots = (camp.spawns || []).map((p) => (Array.isArray(p) ? { x: p[0], z: p[1], y: 0, high: false } : p));
       ladders = (camp.ladders || []).map((l) => ({ ...l, x: l.x + x, z: l.z + z, y0: islandElevation + TOP, top: islandElevation + TOP + l.top }));
       for (const spot of camp.crateSpots) crates.push(spot);
@@ -633,11 +812,21 @@ export class World {
       group.add(campfire);
       fireRef = flames;
     }
+    let wreck = null;
+    if (starterIsland) {
+      wreck = buildHeliWreck(R, TOP);
+      group.add(wreck.group);
+      set.items.push(...wreck.items);
+      wreck.group.traverse((o) => { if (o.isMesh && !o.material.transparent && !o.isSprite) solids.push(o); });
+    }
     const isl = {
-      id, x, z, R, diff, group, set, solids, crates: [], enemies: [], palms: palmList,
-      starter: starterIsland, siteType, siteCenter, rooms, towers, spawnSpots, ladders, landLayers, allItems: set.items.slice(),
+      id, x, z, R, diff, group, set, solids, crates: [], enemies: [], palms: palmList, wreck,
+      starter: starterIsland, zone: zone.id, siteType, siteCenter, rooms, towers, spawnSpots, ladders, bossSpot, towerFrame, landLayers, allItems: set.items.slice(),
       maxGround: islandElevation + 0.61, floodTier: null,
-      fire: fireRef,
+      fire: fireRef, hill: starterIsland ? null : hill, model: itype ? itype.id : 'inicial', modelName: itype ? itype.nome : 'Ilha inicial',
+      // orla (espuma/água rasa) e distância que navios mantêm
+      shoreR: Math.min(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => hill.radiusAt(k * Math.PI / 6, 0.9))), // contorno irregular: usa o lado mais curto (a espuma do resto fica sob a areia)
+      avoidR: Math.max(...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => hill.radiusAt(k * Math.PI / 4, -1.5))) + 6,
     };
     crates.forEach(([cx2, cz2], i) => {
       const c = this._crate(group, `${id}c${i}`, cx2, TOP, cz2, x, islandElevation, z, diff, r() * 3);
@@ -709,7 +898,7 @@ export class World {
       const saved = this.crateStates.get(id);
       const c = { id, mesh: m, lid, x: sc.x, z: sc.z, y: gy, diff: this.difficulty(sc.x, sc.z), starter: false, sea: true,
         opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0, submerged: !G.startup || G.startup.waterLevel > gy + 0.3 };
-      lid.rotation.x = -1.25 * c.openT;
+      lid.rotation.x = -LID_OPEN * c.openT;
       out.push(c); this.crates.push(c);
     });
     return out;
@@ -774,7 +963,7 @@ export class World {
         id, mesh: chest, lid, x: w.x + wx, z: w.z + wz, y: gy, diff: this.difficulty(w.x, w.z), starter: false,
         opened: !!(saved && saved.opened), openT: saved && saved.opened ? 1 : 0, submerged: false,
       };
-      lid.rotation.x = -1.25 * c.openT;
+      lid.rotation.x = -LID_OPEN * c.openT;
       crates.push(c); this.crates.push(c);
     }
     group.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
@@ -803,9 +992,10 @@ export class World {
       ch.seabed.children[0].material.dispose();
     }
     for (const c of ch.seaCrates || []) { G.scene.remove(c.mesh); const i = this.crates.indexOf(c); if (i >= 0) this.crates.splice(i, 1); }
+    for (const f of ch.finds || []) { G.scene.remove(f.mesh); const i = this.finds.indexOf(f); if (i >= 0) this.finds.splice(i, 1); }
     if (ch.wreck) {
       const w = ch.wreck;
-      G.physics.removeStaticSet(w.set); G.colliders.removeSet(w.set); G.scene.remove(w.group);
+      G.physics.removeStaticSet(w.set); G.colliders.removeSet(w.set); G.scene.remove(w.group); disposeGeometries(w.group);
       for (const c of w.crates) { const i = this.crates.indexOf(c); if (i >= 0) this.crates.splice(i, 1); }
       this.wrecks.splice(this.wrecks.indexOf(w), 1);
     }
@@ -823,17 +1013,47 @@ export class World {
     const G = this.G;
     G.physics.removeStaticSet(isl.set);
     G.scene.remove(isl.group);
+    disposeGeometries(isl.group);
     G.colliders.removeSet(isl.set);
     for (const m of isl.solids) { const i = G.solids.indexOf(m); if (i >= 0) G.solids.splice(i, 1); }
     for (const c of isl.crates) { const i = this.crates.indexOf(c); if (i >= 0) this.crates.splice(i, 1); }
     this.islands.splice(this.islands.indexOf(isl), 1);
+    if (isl.hill) { const i = this.hills.indexOf(isl.hill); if (i >= 0) this.hills.splice(i, 1); }
     G.enemies.removeIsland(isl);
     if (G.siege) G.siege.removeIsland(isl);
   }
 
-  // Marca como coletado (loot legado — ainda funciona para caixotes).
+  // CANHÃO NA ILHA: 20% das ilhas (menos a inicial) têm UM canhão improvisado jogado perto do
+  // acampamento — prop físico como os do fundo do mar (pegue com E, carregue e solde na jangada).
+  // RNG próprio: não mexe no resto da geração.
+  makeIslandCannon(ch, cx, cz) {
+    const isl = ch.island, r = mulberry32(hash2(this.seed ^ 0x6a09e667, cx, cz));
+    if (r() >= ISLAND_CANNON_CHANCE) return;
+    const a = r() * 6.28, d = 2.6 + r() * 1.5, [sx, sz] = isl.siteCenter || [0, 0];
+    const x = isl.x + sx + Math.cos(a) * d, z = isl.z + sz + Math.sin(a) * d, id = `g${cx},${cz}`;
+    this.spawnDebris(ch, id, PROPS.canhao, x, z, r, isl.maxGround + 0.9);
+    const obj = this.physObjects.find((o) => o.id === id);
+    if (obj) obj.prop = 'canhao';
+  }
+
+  // Canhões e torreta-arpão jogados no fundo do mar: props físicos de verdade, deitados na areia.
+  // Na seca, pegue com E, carregue até a jangada e solde (não vão para a mochila).
+  makeSeabedFinds(cx, cz) {
+    seabedFindsFor(this.seed, cx, cz).forEach((f, n) => {
+      const id = `f${cx},${cz}k${n}`, def = FIND_PROPS[f.kind];
+      if (!def) return;
+      const ch = this._findChunk;
+      const lr = mulberry32(hash2(this.seed, cx * 977 + n, cz * 31 + 5));
+      this.spawnDebris(ch, id, def, f.x, f.z, lr);
+      const obj = this.physObjects.find((o) => o.id === id);
+      if (obj) obj.prop = FIND_PROP_KIND[f.kind];
+    });
+    return [];
+  }
+
   markCollected(id) {
     this.collected.add(id);
+    { const k = this.finds.findIndex((f) => f.id === id); if (k >= 0) { const f = this.finds[k]; this.G.scene.remove(f.mesh); this.finds.splice(k, 1); } }
     // Detritos físicos NÃO são removidos ao "coletar" — devem ser carregados manualmente.
     // Apenas caixotes são removidos ao abrir.
     let i = this.crates.findIndex((c) => c.id === id);
@@ -854,7 +1074,13 @@ export class World {
 
   animateCrateOpen(id) {
     const crate = this.crates.find((item) => item.id === id);
-    if (crate) crate.opened = true;
+    if (!crate) return;
+    if (!crate.opened && !crate.glow && crate.mesh) { // primeira abertura: a tampa estoura e sai luz de dentro
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffd27a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      gl.userData.t = 0; gl.userData.noShadow = true; gl.position.set(0, 0.45, 0); crate.mesh.add(gl); crate.glow = gl;
+      crate.openV = 2.5; // tranco inicial (a mola faz o resto, com repique)
+    }
+    crate.opened = true;
   }
 
   openCrate(id, playerCount = 1) {
@@ -873,7 +1099,7 @@ export class World {
   }
 
   // O barco encalha na parte rasa em vez de atravessar a ilha.
-  pushBoat(boat) {
+  pushBoat(boat, dt = 1 / 60) {
     const level = this.G.startup.waterLevel, boatR = Math.min(boat.set.radius, 7) * 0.75;
     for (const isl of this.islands) {
       if (isl.block) { // estrutura do mar: retângulo orientado (encosta, não atravessa)
@@ -887,11 +1113,36 @@ export class World {
       }
       if (isl.flooded) continue;
       const dx = boat.x - isl.x, dz = boat.z - isl.z, d = Math.hypot(dx, dz) || 1;
+      if (isl.hill) { // morro: a jangada desvia AOS POUCOS antes de chegar no raso (não atola nem enrosca)
+        const h = isl.hill;
+        if (d > h.maxR + boatR + ISLAND_AVOID.soft) continue;
+        // linha onde o fundo fica raso demais para a quilha (com a maré cheia, mesmo na seca: assim a
+        // jangada nunca fica parada em cima da encosta quando a água volta)
+        const a = Math.atan2(dz, dx), safe = h.radiusAt(a, Math.max(level, ISLAND_AVOID.fullLevel) - ISLAND_AVOID.depth) + boatR;
+        const nx = dx / d, nz = dz / d;
+        if (d < safe + ISLAND_AVOID.soft) {
+          const k = Math.min(1, 1 - (d - safe) / ISLAND_AVOID.soft), hx = Math.sin(boat.yaw), hz = Math.cos(boat.yaw);
+          const inward = -(hx * nx + hz * nz); // > 0: a proa aponta para a ilha
+          const tx = -nz, tz = nx, side = Math.sign(hx * tx + hz * tz) || 1, sp = Math.abs(boat.speed) + 0.6;
+          // empurrão suave para fora + escorregar para o lado em que a proa já aponta
+          const heading = Math.max(0, inward) * Math.min(1, Math.abs(boat.speed) / 2); // parada perto da praia não é empurrada
+          const out = k * k * ISLAND_AVOID.push * heading * dt, slide = Math.max(0, inward) * k * sp * ISLAND_AVOID.slide * dt;
+          boat.x += nx * out + tx * side * slide; boat.z += nz * out + tz * side * slide;
+          if (inward > 0 && !boat.stranded) boat.speed *= 1 - Math.min(0.5, k * inward * 0.6 * dt);
+        }
+        const d2 = Math.hypot(boat.x - isl.x, boat.z - isl.z);
+        if (d2 < safe) { boat.x = isl.x + nx * safe; boat.z = isl.z + nz * safe; }
+        continue;
+      }
       // Faixas ainda fora d'água definem até onde a jangada chega (maré cheia = chega mais perto).
       let reach = 0;
       for (const [i, layer] of isl.landLayers.entries()) if (layer.top > level && layer.dr != null) reach = Math.max(reach, layer.dr);
       const min = isl.R + Math.min(2.5, reach * 0.45 + 0.5) + boatR;
-      if (d < min) { boat.x = isl.x + (dx / d) * min; boat.z = isl.z + (dz / d) * min; boat.speed *= 0.9; }
+      if (d < min) {
+        // contorna a ilha em vez de travar de frente: escorrega para o lado em que a proa já aponta
+        const tx = -dz / d, tz = dx / d, side = Math.sign(Math.sin(boat.yaw) * tx + Math.cos(boat.yaw) * tz) || 1;
+        boat.x = isl.x + (dx / d) * min + tx * side * 0.05; boat.z = isl.z + (dz / d) * min + tz * side * 0.05; boat.speed *= 0.97;
+      }
     }
   }
 

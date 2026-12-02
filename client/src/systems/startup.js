@@ -1,14 +1,26 @@
 import * as THREE from '../three.js';
-import { clamp } from '../core/util.js';
+import { clamp, mulberry32, clock } from '../core/util.js';
 import { sea } from '../world/ocean.js';
 const GHOST_FOG = new THREE.Color(0x6f9a8e);
 import { Tide } from './tide.js';
+import { Rain } from '../world/rain.js';
 
 const PHASES = new Set(['build', 'install', 'calm', 'storm', 'flood', 'board', 'depart']);
 const CALM_DURATION = 7;
 const STORM_DURATION = 13;
 const FLOOD_DURATION = 34;
 const FLOOD_LEVEL = 0.9;
+const CLOCK_WRAP = 100000;
+// Marulho: de vez em quando (~45% das janelas de 40 s) as ondas crescem e baixam de novo em ~20 s.
+// Deriva só do relógio comum: todos os jogadores veem as mesmas ondas.
+export const SWELL = { slot: 35, chance: 0.62, A: [0.7, 1.6] }; // mar ensolarado mais vivo: ondulação maior e mais frequente
+export function swellAt(t) {
+  const k = Math.floor(t / SWELL.slot), u = t / SWELL.slot - k, h = mulberry32(k * 7919 + 13)();
+  if (h > SWELL.chance) return 0;
+  const A = SWELL.A[0] + (SWELL.A[1] - SWELL.A[0]) * (h / SWELL.chance);
+  return A * Math.sin(Math.PI * u) ** 2;
+}
+const clockNow = clock; // o mesmo relógio comum de main.js
 
 export class Startup {
   constructor(G, { sun, hemisphere }) {
@@ -23,16 +35,23 @@ export class Startup {
     this.syncTimer = 0;
     this.floodTier = null;
     this.departT = 0;
+    this.departAt = null; // relógio comum no momento da partida (a maré conta a partir dele)
     this.tide = new Tide(G);
     this.clearSky = new THREE.Color(0x9fd3ee);
     this.stormSky = new THREE.Color(0x536273);
     this.clearSun = new THREE.Color(0xfff1d0);
     this.stormSun = new THREE.Color(0x8795a3);
     this.clouds = this._makeClouds();
-    this.rain = this._makeRain();
+    this.rain = new Rain(G); // chuva em riscos com respingos (world/rain.js)
   }
 
   get departed() { return this.phase === 'depart'; }
+
+  // segundos desde a partida no relógio comum (que dá a volta em 100000 s)
+  sinceDepart(t) {
+    if (this.departAt === null) return 0;
+    return (((t - this.departAt) % CLOCK_WRAP) + CLOCK_WRAP) % CLOCK_WRAP;
+  }
 
   _makeClouds() {
     const material = new THREE.MeshStandardMaterial({
@@ -54,29 +73,14 @@ export class Startup {
     return clouds;
   }
 
-  _makeRain() {
-    const count = 420, positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 36;
-      positions[i * 3 + 1] = Math.random() * 22;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 36;
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const material = new THREE.PointsMaterial({
-      color: 0xc3d3de, size: 0.075, transparent: true, opacity: 0, depthWrite: false,
-    });
-    const rain = new THREE.Points(geometry, material);
-    rain.visible = false;
-    this.G.scene.add(rain);
-    return rain;
-  }
+
 
   begin(island, savedState = null) {
     this.island = island || null;
     this.anchor = savedState && Array.isArray(savedState.anchor)
       ? { x: savedState.anchor[0], z: savedState.anchor[1] }
       : island ? { x: island.x, z: island.z } : { x: 0, z: 0 };
+    this.netWater = null;
     if (savedState) this.applyState(savedState);
     else {
       this.phase = 'build';
@@ -99,6 +103,7 @@ export class Startup {
     if (this.phase === phase) return;
     this.phase = phase;
     this.elapsed = 0;
+    if (phase === 'depart') this.departAt = clockNow();
     if (message) this.G.hud.msg(message);
   }
 
@@ -123,8 +128,14 @@ export class Startup {
     if (!state || !PHASES.has(state.phase)) return;
     this.phase = state.phase;
     this.elapsed = Number.isFinite(state.elapsed) ? Math.max(0, state.elapsed) : 0;
-    if (state.phase !== 'depart' || this.phase !== 'depart') {
-      this.waterLevel = Number.isFinite(state.waterLevel) ? clamp(state.waterLevel, 0, FLOOD_LEVEL) : 0;
+    if (Number.isFinite(state.departAt)) this.departAt = state.departAt;
+    // Depois da partida cada cliente calcula a maré pelo relógio comum: o nível do host não vale.
+    // Antes disso o nível do host vira um ALVO (netWater) que a água persegue suavemente; aplicar
+    // direto fazia a água pular a cada pacote (e de uma vez quando um pacote atrasava).
+    if (state.phase !== 'depart') {
+      const lvl = Number.isFinite(state.waterLevel) ? clamp(state.waterLevel, 0, FLOOD_LEVEL) : 0;
+      this.netWater = lvl;
+      if (!this.G.started || Math.abs(lvl - this.waterLevel) > 0.35) this.waterLevel = lvl; // entrada na sala: encaixa
     }
     if (Array.isArray(state.anchor) && state.anchor.length === 2 &&
         state.anchor.every(Number.isFinite)) {
@@ -146,6 +157,7 @@ export class Startup {
       phase: this.phase,
       elapsed: this.elapsed,
       waterLevel: this.waterLevel,
+      departAt: this.departAt,
       sailInstalled: this.G.boat.sailInstalled,
       sailUp: this.G.boat.sailUp,
       anchor: this.anchor ? [this.anchor.x, this.anchor.z] : [0, 0],
@@ -181,7 +193,9 @@ export class Startup {
       } else if (this.phase === 'storm' && this.elapsed >= STORM_DURATION) {
         this._transition('flood', 'A inundação global começou — suba na jangada!');
       } else if (this.phase === 'flood') {
-        this.waterLevel = FLOOD_LEVEL * clamp(this.elapsed / FLOOD_DURATION, 0, 1);
+        // sobe devagar no começo, mais rápido no meio e assenta no fim (sem degrau na chegada)
+        const u = clamp(this.elapsed / FLOOD_DURATION, 0, 1);
+        this.waterLevel = FLOOD_LEVEL * u * u * (3 - 2 * u);
         if (this.elapsed >= FLOOD_DURATION) {
           this.waterLevel = FLOOD_LEVEL;
           this._transition('board', 'A terra foi inundada. Embarque para partir.');
@@ -194,8 +208,15 @@ export class Startup {
       this._sync();
     }
 
+    // Quem não é host: a água persegue o nível que o host mandou (a ~10 Hz), sem degraus.
+    if (!isHost && !this.departed && Number.isFinite(this.netWater)) {
+      this.waterLevel += (this.netWater - this.waterLevel) * (1 - Math.exp(-6 * dt));
+    }
     // Depois da partida a maré segue o ciclo (calculado localmente pelo relógio comum).
-    if (this.departed) this.waterLevel = this.tide.level(t, dt, FLOOD_LEVEL);
+    if (this.departed) {
+      if (this.departAt === null) this.departAt = t;
+      this.waterLevel = this.tide.level(this.sinceDepart(t), dt, FLOOD_LEVEL);
+    }
     sea.level = this.waterLevel;
     this.G.world.updateFloodLevel(this.waterLevel);
     // Depois da partida o céu abre aos poucos (mar mais calmo = eventos se destacam).
@@ -205,7 +226,9 @@ export class Startup {
       ? clamp(this.elapsed / STORM_DURATION, 0, 1)
       : this.departed ? Math.max(1 - 0.7 * clamp(this.departT / 45, 0, 1), boost, this.G.benchStorm || 0)
         : ['flood', 'board'].includes(this.phase) ? 1 : 0;
-    this._updateWeather(storm, t, dt);
+    // cutscene de abertura: ela decide o céu (tempestade no voo, limpo no despertar)
+    const cut = this.G.cutscene && this.G.cutscene.active ? this.G.cutscene.storm : null;
+    this._updateWeather(cut ?? storm, t, dt);
   }
 
   _updateWeather(storm, t, dt = 0) {
@@ -228,10 +251,13 @@ export class Startup {
     this.sun.intensity = 1.7 - storm * 0.95;
     this.hemisphere.intensity = 1.15 - storm * 0.55;
     if (G.sunVisual) G.sunVisual.setStorm(storm);
-    sea.amp = 1 + storm * 0.7;
+    if (G.extra) G.extra.applyWeather(t); // neblina, areia e o céu escuro das águas-vivas
+    // (o marulho de "ondas grandes" saiu: só avisava e quase não mudava o mar)
+    sea.amp = 1 + storm * 0.7 + (this.departed ? 0.3 : 0); // depois da partida o mar nunca fica liso
     if (G.boat.sailInstalled) G.boat.sailGroup.rotation.z = Math.sin(t * 6) * storm * 0.045;
 
-    const player = G.player.body.pos;
+    // chuva e nuvens em volta de quem está olhando (na cutscene a câmera está longe do jogador)
+    const player = G.cutscene && G.cutscene.active ? G.camera.position : G.player.body.pos;
     // ângulo ACUMULADO (antes era relógio × velocidade: quando a tempestade mudava a velocidade, o
     // relógio enorme multiplicava a diferença e as nuvens giravam muito rápido no céu)
     this.cloudAngle = (this.cloudAngle || 0) + dt * (0.006 + storm * 0.018);
@@ -247,21 +273,9 @@ export class Startup {
       cloud.children[0].material.opacity = storm * 0.78;
     }
 
-    const rainOpacity = clamp((storm - 0.38) * 1.35, 0, 0.72);
-    this.rain.visible = rainOpacity > 0.01;
-    this.rain.material.opacity = rainOpacity;
-    this.rain.position.set(player.x, player.y - 7, player.z);
-    const positions = this.rain.geometry.attributes.position.array;
-    for (let i = 0; i < positions.length; i += 3) {
-      positions[i] += (1.5 + storm * 8) * dt;
-      positions[i + 1] -= (12 + storm * 12) * dt;
-      if (positions[i + 1] < -7) {
-        positions[i] = (Math.random() - 0.5) * 36;
-        positions[i + 1] = 15 + Math.random() * 14;
-        positions[i + 2] = (Math.random() - 0.5) * 36;
-      }
-    }
-    this.rain.geometry.attributes.position.needsUpdate = true;
+    // chuva: começa com a tempestade passando da metade e engrossa até o máximo
+    this.rainK = clamp((storm - 0.35) * 1.6, 0, 1); this.stormK = storm; // a jangada molha/seca com isto (core/reflections.js)
+    this.rain.update(dt, this.rainK, storm);
   }
 
   spawnPosition() {

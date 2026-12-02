@@ -22,6 +22,7 @@ import { Net } from './net/net.js';
 import { Hud } from './ui/hud.js';
 import { CharacterMenu } from './ui/character.js';
 import { TouchControls, isTouchDevice } from './ui/touch.js';
+import { HudLayout } from './ui/hudlayout.js';
 import { Graphics } from './core/graphics.js';
 import { GfxMenu } from './ui/gfxmenu.js';
 import { KeysMenu } from './ui/keysmenu.js';
@@ -30,6 +31,7 @@ import { Melee } from './systems/melee.js';
 import { Voice } from './net/voice.js';
 import { MainMenu } from './ui/mainmenu.js';
 import { preloadGun, preloadHand, buildRealHand } from './player/gunmodels.js';
+import { AdminPanel } from './ui/admin.js';
 import { upgradeWaitingPills } from './player/pillhands.js';
 import { Naval } from './systems/naval.js';
 import { Tools } from './systems/tools.js';
@@ -39,7 +41,17 @@ import { EnemyNet } from './systems/enemynet.js';
 import { Bosses } from './systems/bosses.js';
 import { BossSkills } from './systems/bossskills.js';
 import { SeaEvents } from './systems/seaevents.js';
+import { VFX } from './core/vfx.js';
+import { Zones } from './systems/zones.js';
+import { Sos } from './systems/sos.js';
+import { Endgame } from './systems/endgame.js';
 import { Inventory } from './ui/inventory.js';
+import { clock } from './core/util.js';
+import { Intro } from './systems/intro.js';
+import { Reflections } from './core/reflections.js';
+import { ExtraEvents } from './systems/extraevents.js';
+import { ZoneTitle } from './ui/zonetitle.js';
+import { Lod } from './core/lod.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -48,6 +60,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 const MOBILE = isTouchDevice();
 renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.25 : 2)); // celular: menos pixels, mais FPS
 renderer.toneMapping = THREE.NeutralToneMapping; // realces suaves, cores preservadas
+// Sem checagem de erro de shader: ela obriga a esperar cada compilação terminar (engasgo). Os shaders do
+// jogo já são testados; em desenvolvimento dá para religar com ?shaderdebug na URL.
+renderer.debug.checkShaderErrors = /[?&]shaderdebug/.test(location.search);
 renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const SKY = 0xbfe5ff;
@@ -99,10 +114,17 @@ G.siege = new Siege(G);   // torres de sucata (derrubar com canhão) e morteiros
 G.tools = new Tools(G);     // banjo (música que cura) e gancho
 G.drops = new Drops(G);     // itens largados no mundo
 G.bossSkills = new BossSkills(G); // habilidades especiais dos chefes
+G.vfx = new VFX(scene); // faíscas, lascas, poeira, anéis de choque e clarões
+G.zones = new Zones(G); // zona pirata / militar / Zona 51 (aviso, HUD e tom do céu)
 G.bosses = new Bosses(G);   // chefe da seca (escafandrista)
 G.enemyNet = new EnemyNet(G); // inimigos sincronizados (host simula, os outros veem réplicas)
 G.seaEvents = new SeaEvents(G); // kraken, tubarões, peixes voadores e raios
+G.sos = new Sos(G); // plataforma de petróleo do SOS (fim da jornada)
+G.endgame = new Endgame(G); // coordenadas do abrigo, navegação 360° e os Twins
 G.inventory = new Inventory(G); // tela de inventário (Tab)
+G.extra = new ExtraEvents(G); // neblina, águas-vivas, acampamento, galeão, desembarque, tempestade de areia
+G.zoneTitle = new ZoneTitle(G); // nome da zona ao entrar numa zona nova
+G.lod = new Lod(G); // inimigos de longe viram só a cápsula; além da neblina, nada
 const atmo = new Atmosphere(renderer, scene, { sun, hemisphere }); // céu, IBL e sombras
 const ocean = new Ocean(scene, atmo);
 ocean.islandSource = () => G.world.islands.filter((i) => !i.seaSite); // estruturas do mar não têm água rasa
@@ -113,8 +135,12 @@ G.viewmodel.scene.environmentIntensity = scene.environmentIntensity;
 window.G = G; // útil para depurar no console
 G.gfx = new Graphics(G, { renderer, scene, camera, sun, mobile: MOBILE }); // pipeline + opções gráficas
 G.gfxMenu = new GfxMenu(G);
+G.reflections = new Reflections(G); // reflexos (metais, jangada molhada na chuva) — menu Gráficos
 G.keysMenu = new KeysMenu(G);
+G.admin = new AdminPanel(G); // L + Z: painel de testes (só no solo)
 if (MOBILE) G.touch = new TouchControls(G);
+G.hudLayout = new HudLayout(G); // arrastar/redimensionar HUD e botões (Gráficos → ✋ HUD)
+document.getElementById('hudEditOpen').onclick = () => G.hudLayout.open();
 
 canvas.addEventListener('mousedown', (e) => {
   if (!G.build.active) {
@@ -169,13 +195,14 @@ const characterAppearance = () => charMenu.appearance;
 G.player.setAppearance(characterAppearance());
 
 
-function start(seed, welcome) {
+function start(seed, welcome, opts = {}) {
   G.player.setAppearance(characterAppearance());
   if (G.world && G.world.farSeabed) scene.remove(G.world.farSeabed); // o mundo do menu sai de cena
   G.world = new World(G, seed);
   G.drops.clear();
   for (const e of [...G.enemies.list]) G.enemies.remove(e); // inimigos do mundo do menu não entram na partida
   G.seaEvents.end();
+  if (G.extra) G.extra.end();
   if (welcome) {
     for (const d of welcome.drops || []) G.drops.spawn(d);
     G.world.pendingProps = welcome.props || [];
@@ -205,10 +232,19 @@ function start(seed, welcome) {
   G.combat.startWithRandomImprovisedWeapon();
   G.combat.setBuildMode(false);
   G.started = true;
-  G.input.enabled = true;
+  G.zoneTitle.current = null;
   $('menu').hidden = true;
-  G.hud.show();
-  G.hud.msg(`${G.combat.weapon.nome} ${'★'.repeat(G.combat.weapon.stars)} equipada · complete a jangada e procure as caixas`);
+  if (G.cutscene) G.cutscene.finish();
+  const play = () => {
+    G.input.enabled = true;
+    G.hud.show();
+    G.hud.msg(`${G.combat.weapon.nome} ${'★'.repeat(G.combat.rarOf(G.combat.weaponId))} equipada · complete a jangada e procure as caixas`);
+  };
+  // Cutscene de abertura (helicóptero → raio → queda → acordar na ilha) só no começo da partida.
+  if (opts.intro && G.startup.phase === 'build' && starterIsland) {
+    G.input.enabled = false;
+    G.cutscene = new Intro(G, starterIsland, () => { G.cutscene = null; play(); });
+  } else play();
   G.input.requestLock();
 }
 // Benchmark: mundo fixo (seed 4242), câmera roteirizada e relatório de FPS no fim.
@@ -217,20 +253,20 @@ const startBenchmark = () => { start(4242); G.bench = new Benchmark(G); };
 preloadHand('./models/mao.glb').then((ok) => { if (ok) G.viewmodel.upgradeHands(buildRealHand); });
 preloadHand('./models/mao_3p.glb', '3p').then((ok) => { if (ok) upgradeWaitingPills(); }); // mãos das pílulas (3ª pessoa)
 // modelo 3D da pistola: carrega em segundo plano e troca o procedural quando ficar pronto
-for (const [id, url] of [['pistola', './models/pistola.glb'], ['revolver', './models/revolver.glb'], ['sniper', './models/sniper.glb'], ['martelo', './models/martelo.glb']]) {
+for (const [id, url] of [['pistola', './models/pistola.glb'], ['revolver', './models/revolver.glb'], ['sniper', './models/sniper.glb'], ['martelo', './models/martelo.glb'], ['escopeta', './models/escopeta.glb']]) {
   preloadGun(id, url).then((ok) => {
     const wid = id === 'sniper' ? 'rifle_precisao' : id;
     if (ok) G.viewmodel.specs.delete(wid);
     if (ok && G.started && G.combat.weaponId === wid) { G.combat.equip(wid); if (G.viewmodel.shownId === wid) G.viewmodel.showWeapon(wid); }
   });
 }
-G.mainMenu = new MainMenu(G, { solo: (seed) => start(seed), multi: (welcome) => start(welcome.seed, welcome), bench: startBenchmark });
+G.mainMenu = new MainMenu(G, { solo: (seed) => start(seed, null, { intro: true }), multi: (welcome) => start(welcome.seed, welcome, { intro: true }), bench: startBenchmark });
 $('help').onclick = () => { $('help').hidden = true; };
 try { if (sessionStorage.getItem('mare-alta-bench')) { sessionStorage.removeItem('mare-alta-bench'); setTimeout(startBenchmark, 600); } } catch { /* ok */ }
 
 // ---------- Loop ----------
 let last = performance.now();
-const now = () => (Date.now() / 1000) % 100000; // relógio comum: ondas parecidas entre clientes
+const now = clock; // relógio comum (acertado pelo servidor quando online): ondas iguais entre clientes
 
 function hotkeys() {
   const inp = G.input;
@@ -242,7 +278,7 @@ function hotkeys() {
     G.player.faceCam = !G.player.faceCam;
     G.hud.msg(G.player.faceCam ? 'Corpo travado na direção da câmera' : 'Corpo livre (vira para onde anda)');
   }
-  if (G.build.active || G.interact.lootOpen || G.gfxMenu.open || G.keysMenu.open || G.naval.manning || G.tools.menuOpen) return;
+  if (G.build.active || G.interact.lootOpen || G.gfxMenu.open || G.keysMenu.open || G.admin.open || G.naval.manning || G.tools.menuOpen) return;
   for (let i = 0; i < 6; i++) if (inp.act('slot' + (i + 1))) G.combat.select(i);
   if (inp.mouse.wheel) G.combat.cycle(Math.sign(inp.mouse.wheel));
   if (inp.act('bandage')) G.survival.use('bandagem');
@@ -259,9 +295,11 @@ function frame() {
   let dt = Math.min((ms - last) / 1000, 1 / 30);
   // hit-stop: o mundo quase congela por um instante quando um golpe conecta
   if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.08; }
+  // câmera lenta (G.slowMo s a slowMoScale da velocidade) — disponível, mas o combate não usa mais
+  else if (G.slowMo > 0) { G.slowMo -= dt; dt *= G.slowMoScale || 0.3; }
   last = ms;
   const { boat, player } = G;
-  if (G.started) G.startup.update(dt, t);
+  if (G.started) { G.startup.update(dt, t); G.zones.update(dt); }
   boat.update(dt, t);
   if (!G.started) {
     // Fundo do menu: câmera orbitando a jangada.
@@ -281,13 +319,16 @@ function frame() {
     const dyaw = boat.carry(player.body);
     player.yaw += dyaw; player.camYaw += dyaw;
   }
-  G.inventory.update();
-  hotkeys();
-  player.update(dt, t);
-  G.viewmodel.update(dt, t);
-  player.updateCamera(dt, t);
-  G.events.applyShake(camera, dt);
-  G.build.update();
+  const cut = G.cutscene; // durante a cutscene o jogador fica parado e a câmera é dela
+  if (!cut) {
+    G.inventory.update();
+    hotkeys();
+    player.update(dt, t);
+    G.viewmodel.update(dt, t);
+    player.updateCamera(dt, t);
+    G.events.applyShake(camera, dt);
+    G.build.update();
+  }
   G.world.update(dt, t);
   G.world.updateFloodLevel(G.startup.waterLevel);
   G.physics.update(dt, t);
@@ -299,23 +340,32 @@ function frame() {
   G.siege.update(dt, t);
   G.tools.update(dt, t);
   G.drops.update(dt);
+  G.vfx.update(dt);
   G.seaEvents.tick(dt, t);
+  G.sos.update(dt, t);
+  G.endgame.update(dt, t);
   if (G.bench) G.bench.update(dt);
-  G.interact.update(dt);
-  G.combat.update(dt);
-  G.melee.update(dt);
-  G.survival.update(dt);
+  if (!cut) {
+    G.interact.update(dt);
+    G.combat.update(dt);
+    G.melee.update(dt);
+    G.survival.update(dt);
+  }
   G.net.update(dt);
   G.enemyNet.update(dt);
   G.voice.update(dt);
+  if (cut) cut.update(dt, t);
   atmo.update(dt, camera);
   ocean.update(t, camera.position.x, camera.position.z);
   G.hud.update(dt);
-  if (G.touch) G.touch.update();
+  G.zoneTitle.update(dt);
+  if (G.touch && !cut) G.touch.update();
   sunVisual.update(camera, t);
+  G.lod.update(); // detalhe por distância (antes de qualquer desenho do quadro)
+  G.reflections.update(dt); // jangada molhada/secando + câmera de reflexo
   G.gfx.render(dt);
   G.gfxMenu.update();
-  G.viewmodel.render(renderer); // 2º passe: braços e arma por cima do mundo
+  if (!cut) G.viewmodel.render(renderer); // 2º passe: braços e arma por cima do mundo
   G.input.endFrame();
 }
 frame();

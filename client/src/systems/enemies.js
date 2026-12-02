@@ -8,9 +8,11 @@ import { woodTexture, woodBump, repeated, scaleBoxUVs } from '../world/textures.
 import { CFG } from '../config.js';
 import { makeEnemyPill, animateEnemy } from './evilpills.js';
 import { inRoom } from '../world/camp.js';
-import { SHIP } from '../world/navalmodels.js';
+import { SHIP, shipHalfWidth } from '../world/navalmodels.js';
 import { SIEGE } from './siege.js';
 const SIEGE_MORTAR = () => SIEGE.mortar;
+import { ZONES, zoneOf } from './zones.js';
+import { rollRarity } from './loot.js';
 import { sfx } from '../core/sfx.js';
 
 export const ENEMY_TYPES = {
@@ -23,19 +25,29 @@ export const ENEMY_TYPES = {
   esquivo:  { nome: 'Esquivo', hp: 70, speed: 3.8, dmg: 9, range: 1.8, cd: 0.9, cor: 0x3a7a5a, scale: 0.95, dodge: { cd: 3.5, chance: 0.8 } }, // desvia (com recarga)
   // --- piratas (balsas e abordagem) ---
   duelista: { nome: 'Pirata duelista', hp: 90, speed: 4.6, dmg: 12, range: 1.9, cd: 1.0, cor: 0x7a1e2a, scale: 1.05, dodge: { cd: 3, chance: 0.75 } },
-  pistoleiro: { nome: 'Pirata pistoleiro', hp: 70, speed: 3.6, dmg: 13, range: 16, cd: 3.2, cor: 0x3b2a1d, scale: 1, ranged: true, acc: 0.55, keep: 6 }, // tiro único, recarga lenta
+  pistoleiro: { nome: 'Pirata pistoleiro', hp: 70, speed: 3.6, dmg: 9, range: 16, cd: 3.4, cor: 0x3b2a1d, scale: 1, ranged: true, acc: 0.55, keep: 6 }, // tiro único, recarga lenta
   bombardeiro: { nome: 'Pirata bombardeiro', hp: 65, speed: 3.4, dmg: 0, range: 16, cd: 99, cor: 0x2a2a2a, scale: 1, ranged: true, burst: 0, skill: 'bomb', keep: 7 },
   // --- soldados (bases militares e bunkers) ---
   escopeteiro: { nome: 'Escopeteiro', hp: 105, speed: 3.2, dmg: 4, range: 11, cd: 2.4, cor: 0x4b5530, scale: 1.05, ranged: true, pellets: 6, acc: 0.45, close: true },
   elite: { nome: 'Atirador de elite', hp: 70, speed: 2.6, dmg: 0, range: 45, cd: 99, cor: 0x3f4a2a, scale: 1, ranged: true, burst: 0, skill: 'snipe' }, // mira laser antes do tiro
   morteiro: { nome: 'Morteiro', hp: 55, speed: 0, dmg: 0, range: 80, cd: 6.5, cor: 0x4a4a3a, scale: 1, ranged: true, mortar: true },
-  soldado:  { nome: 'Soldado', hp: 115, speed: 3.0, dmg: 8, range: 28, cd: 1.7, cor: 0x4b5530, scale: 1.05, ranged: true, burst: 3, acc: 0.72 },
+  soldado:  { nome: 'Soldado', hp: 115, speed: 3.0, dmg: 7, range: 28, cd: 1.9, cor: 0x4b5530, scale: 1.05, ranged: true, burst: 3, acc: 0.6 },
   pirata:   { nome: 'Pirata', hp: 95, speed: 5.4, dmg: 13, range: 1.8, cd: 1.2, cor: 0x553b2d, scale: 1.05, raftSpeed: 7.2 },
   // chefes da seca (ver bosses.js): ring = distância em que rodeia o jogador, hitR = raio do corpo
   // (o alcance da sua arma conta a partir da borda), armor = dano que passa pelo casco fechado
   escafandrista: { nome: 'Escafandrista amaldiçoado', hp: 320, speed: 2.4, dmg: 15, range: 2.3, cd: 1.6, cor: 0x4d5d62, scale: 1.3, boss: 'mini', ring: 2.5, hitR: 0.35 },
   // chefe das bases militares: gira a minigun (aviso), solta uma rajada longa e superaquece
   metralhador: { nome: 'Metralhador', hp: 700, speed: 1.7, dmg: 5, range: 30, cd: 4.2, cor: 0x3a4226, scale: 1.35, ranged: true, boss: 'minigun', burst: 34, burstGap: 0.07, acc: 0.4, spinUp: 1.2, hitR: 0.4 },
+  // --- Zona 51 (fim de jogo): agentes de terno, cientistas com gás, mutantes e ciborgues ---
+  agente:   { nome: 'Agente', hp: 125, speed: 3.5, dmg: 9, range: 26, cd: 1.6, cor: 0x1a1a1e, scale: 1.02, ranged: true, burst: 2, acc: 0.64, keep: 7, dodge: { cd: 4, chance: 0.5 } },
+  cientista: { nome: 'Cientista louco', hp: 85, speed: 3.0, dmg: 0, range: 15, cd: 99, cor: 0xe8e4d6, scale: 1, ranged: true, burst: 0, skill: 'bomb', keep: 8 },
+  mutante:  { nome: 'Mutante', hp: 150, speed: 4.6, dmg: 14, range: 1.9, cd: 0.9, cor: 0x5aff6a, scale: 1.1 },
+  ciborgue: { nome: 'Ciborgue', hp: 280, speed: 2.3, dmg: 24, range: 2.4, cd: 1.6, cor: 0x7a8088, scale: 1.3, hitR: 0.35 },
+  // chefes da plataforma Leviatã (evento SOS) — habilidades em bossskills.js
+  soldador:   { nome: 'O Soldador', hp: 650, speed: 2.8, dmg: 16, range: 2.4, cd: 1.4, cor: 0xd8731a, scale: 1.4, boss: 'solda', hitR: 0.4 },
+  quimico:    { nome: 'Dr. Gás', hp: 620, speed: 2.7, dmg: 13, range: 2.2, cd: 1.2, cor: 0x5f8a2a, scale: 1.3, boss: 'gas', hitR: 0.35 },
+  perfurador: { nome: 'O Perfurador', hp: 1000, speed: 2.1, dmg: 26, range: 2.9, cd: 1.8, cor: 0x8a6a2a, scale: 1.6, boss: 'broca', hitR: 0.55 },
+  faisca:     { nome: 'Faísca', hp: 820, speed: 3.7, dmg: 14, range: 2.0, cd: 1.0, cor: 0x3a6ad8, scale: 1.3, boss: 'raio', hitR: 0.35 },
   fantasma: { nome: 'Pirata fantasma', hp: 80, speed: 4.6, dmg: 6, range: 1.8, cd: 1.5, cor: 0x8fe8d8, scale: 1.05 }, // fraco, mas atravessa a névoa
 };
 // Quem aparece onde (por dificuldade = distância na rota):
@@ -54,12 +66,12 @@ const HEAR = 3.5;                              // perto assim ele percebe mesmo 
 // Só alguns corpo a corpo ficam "engajados" (perto); os outros esperam num anel mais afastado,
 // rodeando devagar, e entram aos poucos (rodízio). Atiradores também revezam as rajadas.
 export const COMBAT_DIRECTOR = {
-  engaged: 2,          // corpo a corpo perto do jogador ao mesmo tempo (só 1 golpeia por vez — ver MELEE.tokens)
-  waitRadius: 5.6,     // anel de espera dos demais
+  engaged: 3,          // corpo a corpo perto do jogador ao mesmo tempo (até 2 golpeiam juntos — ver MELEE.tokens)
+  waitRadius: 4.6,     // anel de espera dos demais
   rotateAfter: 7,      // s engajado antes de dar a vez para quem está esperando
-  gangChance: 0.12,    // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
-  gangDur: 1.8,        // s de janela do ataque em conjunto
-  gangCooldown: 6,     // s mínimo entre ataques em conjunto
+  gangChance: 0.35,    // por segundo, com 2 engajados: chance de atacarem JUNTOS (um de cada lado)
+  gangDur: 2.2,        // s de janela do ataque em conjunto
+  gangCooldown: 4,     // s mínimo entre ataques em conjunto
   flank: 0.7,          // rad: os dois engajados se posicionam assim para cada lado
   separation: 1.35,    // m: inimigos se afastam uns dos outros (sem empilhar)
   bursts: 2,           // atiradores disparando ao mesmo tempo
@@ -70,9 +82,21 @@ export const COMBAT_DIRECTOR = {
 // Escala por jogador na sessão (1 a 6): +12% de vida por aliado nos inimigos, +20% nos chefes,
 // e +1 pirata nas invasões a cada 2 aliados. Dano e velocidade não mudam.
 export const PARTY = { hp: 0.12, bossHp: 0.2, extraPirateEvery: 2 };
+// Inimigos ARMADOS: dano por zona (Zona Pirata bem mais leve), pontaria que "esquenta" (os primeiros
+// tiros depois de te ver saem tortos) e erro maior com a distância e com você se mexendo.
+// tripulação dos navios de canhão: z dos 4 canhões de cada bordo, z dos mosqueteiros na amurada
+export const CREW = { gunZ: [-4.2, -1.6, 1.0, 3.4], musketZ: [5.6, -6.0], walk: 2.8, musketRange: 65, musketCd: [4.5, 7], aimTell: 1.1, reload: [5, 7.5] };
+export const RANGED = {
+  dmgByDiff: [0.55, 0.7, 0.78, 1, 1],  // dificuldade 0–4 (0–1 = Zona Pirata, 2 = Zona Militar)
+  aimTime: 1.6,                         // s vendo você até a pontaria chegar no máximo
+  aimStart: 0.45,                       // pontaria no primeiro tiro (fração da pontaria total)
+  distLoss: 0.02, pelletLoss: 0.035,    // pontaria perdida por metro
+  moveLoss: [0.1, 0.22],                // andando / correndo
+  maxHit: 0.7, minHit: 0.05,
+};
 export const PIRATE_BALANCE = {
-  firstWave: [110, 160],   // primeira invasão
-  interval: [140, 230],    // entre invasões (conta só depois que a anterior acabou)
+  firstWave: [75, 115],    // primeira invasão
+  interval: [95, 160],     // entre invasões (conta só depois que a anterior acabou)
   spawnDistance: 42,       // as balsas aparecem longe o bastante para serem vistas
 };
 const between = ([a, b]) => a + Math.random() * (b - a);
@@ -81,8 +105,9 @@ const between = ([a, b]) => a + Math.random() * (b - a);
 function bossLoot(kind) {
   const r = Math.random();
   if (kind === 'minigun') return { arma_minigun: 140, municao: 20, kit: 1, bandagem: 2 }; // a minigun vem com 140 balas
+  if (['solda', 'gas', 'broca', 'raio'].includes(kind)) return { municao: 25, cartucho: 8, kit: 1, bandagem: 2, energetico: 1 }; // chefes da Leviatã
   const loot = { municao: 10, bandagem: 2, chocolate: 1 };
-  if (r < 0.35) loot['arma_' + ['revolver', 'facao', 'martelo'][(Math.random() * 3) | 0]] = 1;
+  if (r < 0.35) { const W = ['revolver', 'pistola', 'facao', 'sabre', 'escopeta', 'martelo']; loot['arma_' + W[(Math.random() * W.length) | 0]] = 1; }
   else if (r < 0.7) loot.kit = 1;
   return loot;
 }
@@ -141,7 +166,7 @@ export class Enemies {
   }
   // Dano de inimigo num jogador: o local leva aqui; o aliado recebe pela rede (e se defende lá).
   hurt(T, dmg, src, e, extra = {}) {
-    if (T.local) { this.G.survival.damage(dmg, src); return; }
+    if (T.local) { this.G.survival.damage(dmg, src, extra.k === 'shot' ? 'bala' : null); return; } // tiro: o colete segura parte
     this.G.net.send({ t: 'pdmg', to: T.id, dmg: Math.round(dmg * 10) / 10, src, eid: e.id, ex: Math.round(e.body.pos.x * 10) / 10, ez: Math.round(e.body.pos.z * 10) / 10, ...extra });
   }
 
@@ -149,7 +174,8 @@ export class Enemies {
     if (isl.starter || !this.auth) return;
     const G = this.G, r = mulberry32(hash2(G.world.seed, Math.round(isl.x) + 9, Math.round(isl.z) - 9));
     if (isl.seaSite) { this._spawnSeaSite(isl, r); return; }
-    const pool = BY_DIFF[isl.diff];
+    const Z = ZONES[isl.zone] || zoneOf(isl.diff); // zona da ilha: quem vive nela
+    const pool = Z.enemies || BY_DIFF[isl.diff];
     const baseCount = isl.diff === 0 ? (r() < 0.5 ? 1 : 0) : 1 + isl.diff + ((r() * 2) | 0);
     const n = Math.max(isl.siteType === 'fort' ? 3 : 2, baseCount);
     // não nasce dentro de parede/móvel (tenta alguns pontos em volta do pátio)
@@ -170,14 +196,21 @@ export class Enemies {
     // torres); os pontos altos ficam com quem atira
     const spots = (isl.spawnSpots || []).slice();
     for (let i = spots.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
-    spots.sort((a, b) => (b.high ? 1 : 0) - (a.high ? 1 : 0)); // torres primeiro (sempre ocupadas)
     const military = isl.siteType === 'militar';
-    const count = military ? Math.max(n + 2, Math.min(spots.length, 6 + isl.diff)) : Math.max(n, Math.min(spots.length, n + 1));
+    if (military) { // salas da torre-espiral: sempre ocupadas; resto (prédio, pátio, torres) alternando térreo/alto
+      const keep = spots.filter((p) => p.keep), hi = spots.filter((p) => !p.keep && p.high), lo = spots.filter((p) => !p.keep && !p.high);
+      spots.length = 0;
+      const rest = [];
+      while (hi.length || lo.length) { if (lo.length) rest.push(lo.shift()); if (hi.length) rest.push(hi.shift()); }
+      spots.push(...keep, ...rest.slice(0, 3 + isl.diff));
+    } else spots.sort((a, b) => (b.high ? 1 : 0) - (a.high ? 1 : 0)); // torres primeiro (sempre ocupadas)
+    // base militar: um inimigo por ponto (espalhados pelas salas), sem amontoar
+    const count = military ? spots.length : Math.max(n, Math.min(spots.length, n + 1));
     for (let i = 0; i < count; i++) {
       const id = `${isl.id}e${i}`, sp = spots.length ? spots[i % spots.length] : null;
       let type = pool[(r() * pool.length) | 0];
-      if (military || isl.siteType === 'bunker') type = SOLDIERS(r, sp && sp.high, isl.diff); // soldados: a maioria atira
-      else if (sp && sp.high) type = isl.diff >= 3 && r() < 0.5 ? 'soldado' : 'atirador';
+      if (military || isl.siteType === 'bunker' || Z.id === 'militar') type = SOLDIERS(r, sp && sp.high, isl.diff); // soldados: a maioria atira
+      else if (sp && sp.high) type = Z.high ? Z.high[(r() * Z.high.length) | 0] : isl.diff >= 3 && r() < 0.5 ? 'soldado' : 'atirador';
       let lx = sp ? sp.x : isl.siteCenter[0], lz = sp ? sp.z : isl.siteCenter[1];
       if (i >= spots.length || !sp) { // mais inimigos que pontos: em volta de um ponto livre
         for (let k = 0; k < 12; k++) {
@@ -187,15 +220,25 @@ export class Enemies {
       }
       if (G.world.collected.has(id)) continue;
       const e = this.spawn(id, type, isl, isl.x + lx, isl.z + lz);
-      if (sp && sp.high && i < spots.length) { e.body.pos.y = isl.set.y + 0.55 + sp.y + 0.1; e.post = true; } // fica no posto
+      if (sp && sp.keep) { // sala da torre-espiral: nasce na altura da sala e não sai dela
+        e.body.pos.y = isl.set.y + 0.55 + sp.y + 0.3;
+        if (sp.zone) e.zone = { ...sp.zone, x: isl.x + sp.zone.x, z: isl.z + sp.zone.z };
+      } else if (sp && sp.high && i < spots.length) { e.body.pos.y = isl.set.y + 0.55 + sp.y + 0.1; e.post = true; } // fica no posto
       e.yaw = r() * 6.28;
     }
     // base militar: o chefe com a minigun fica no pátio
     // chefe forte: só nas bases militares do meio/fim da rota (dificuldade 2+) e nem sempre
-    if (military && isl.diff >= 2 && r() < 0.6 && !G.world.collected.has(`${isl.id}boss`)) {
+    if (military && isl.bossSpot && !G.world.collected.has(`${isl.id}boss`)) { // dentro da esfera, no alto da torre-espiral
+      const sp = isl.bossSpot, b = this.spawn(`${isl.id}boss`, 'metralhador', isl, isl.x + sp.x, isl.z + sp.z);
+      b.body.pos.y = isl.set.y + 0.55 + sp.y + 0.3; b.yaw = r() * 6.28;
+      b.zone = { x: isl.x + sp.x, z: isl.z + sp.z, yaw: 0, hw: 9, hd: 6 };
+    } else if (military && isl.diff >= 2 && r() < 0.6 && !G.world.collected.has(`${isl.id}boss`)) {
       const b = this.spawn(`${isl.id}boss`, 'metralhador', isl, isl.x + isl.siteCenter[0], isl.z + isl.siteCenter[1]);
       b.yaw = r() * 6.28;
     }
+    // o modelo nasce na altura certa (quem está longe "dorme" e não atualiza a malha até acordar:
+    // sem isto o boneco ficava enfiado no chão/rampa embaixo do andar dele)
+    for (const e of isl.enemies) { e.mesh.position.copy(e.body.pos); e.mesh.rotation.y = e.yaw; }
   }
 
   // Estruturas no meio do mar: torre = artilheiro de morteiro + 1–2 atiradores no pontão;
@@ -205,7 +248,7 @@ export class Enemies {
     const put = (id, type, sp, y) => {
       if (G.world.collected.has(id)) return null;
       const e = this.spawn(id, type, isl, isl.x + sp.x, isl.z + sp.z);
-      e.body.pos.y = y; e.yaw = r() * 6.28; return e;
+      e.body.pos.y = y; e.yaw = r() * 6.28; e.mesh.position.copy(e.body.pos); e.mesh.rotation.y = e.yaw; return e;
     };
     if (isl.siteType === 'seatower') {
       for (const t of isl.towers || []) {
@@ -216,6 +259,14 @@ export class Enemies {
       for (let i = 0; i < n && i < spots.length; i++) put(`${isl.id}e${i}`, isl.diff >= 2 && r() < 0.5 ? 'soldado' : r() < 0.5 ? 'pistoleiro' : 'atirador', spots[i], isl.set.y + 0.75);
       return;
     }
+    if (isl.siteType === 'tralha' || isl.siteType === 'barraco') { // zona pirata: poucos inimigos (1, às vezes 2)
+      const pool = ZONES.pirata.enemies, n = r() < 0.3 ? 2 : 1;
+      for (let i = 0; i < n && i < spots.length; i++) {
+        const sp = spots[i], e = put(`${isl.id}e${i}`, sp.high ? 'pistoleiro' : pool[(r() * pool.length) | 0], sp, isl.set.y + 0.75 + (sp.y || 0));
+        if (e && sp.high) e.post = true;
+      }
+      return;
+    }
     if (r() >= 0.55) return;
     const pool = BY_DIFF[isl.diff], n = Math.min(spots.length, 1 + ((r() * 2) | 0) + (isl.diff >= 2 ? 1 : 0));
     for (let i = 0; i < n; i++) put(`${isl.id}e${i}`, pool[(r() * pool.length) | 0], spots[i], isl.set.y + 0.75);
@@ -223,7 +274,8 @@ export class Enemies {
 
   spawn(id, type, isl, x, z) {
     const def = ENEMY_TYPES[type];
-    const mesh = makeEnemyPill(type); // pílula malvada (visual por tipo)
+    let seed = 0; for (let i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) | 0;
+    const mesh = makeEnemyPill(type, seed); // pílula malvada (visual por tipo + variação sorteada pelo id)
     mesh.scale.setScalar(def.scale);
     mesh.rotation.order = 'YXZ';
     const e = {
@@ -267,7 +319,7 @@ export class Enemies {
   killSilently(e, msg) {
     if (e.state === 'dead') return;
     e.state = 'dead'; e.timer = 5; e.deathT = 0; e.hp = 0;
-    if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); }
+    if (this.G.melee) this.G.melee.clearMarks(e);
     if (msg) this.G.hud.msg(msg);
     if (this.G.net.online) this.G.net.send({ t: 'edie', id: e.id, side: e.deathSide, to: null, loot: null });
   }
@@ -285,36 +337,40 @@ export class Enemies {
       if (e.hp <= 0) { e.state = 'dead'; if (e.ai && e.ai.onDeath) e.ai.onDeath(e, by); }
       return;
     }
-    if (e.def.armor && !e.replica && !['stagger', 'recover', 'clashed'].includes(e.m && e.m.state)) { // casco fechado
-      n *= e.def.armor;
-      if (G.melee && Math.random() < 0.35) G.melee.say(e.body.pos.clone().setY(e.body.pos.y + 1.6), 'CASCO', '#c8d2da');
+    if (e.def.armor && !e.replica && !['stagger', 'recover'].includes(e.m && e.m.state)) n *= e.def.armor; // casco fechado
+    if (G.vfx && n > 0 && !e.creature) { // faíscas e pedacinhos da cor do inimigo no acerto
+      const p = e.body.pos; G.vfx.hit({ x: p.x, y: p.y + 1.1 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333, n >= 25);
     }
     if (e.replica) { // inimigo de outro jogador (host): o acerto vai para ele decidir
-      e.hp -= n; e.hitT = 0.22;
+      e.hp -= n; e.hitT = 0.22; e.whiteT = 0.07; this.react(e, n, by);
       G.net.send({ t: 'ehit', id: e.id, n: Math.round(n) });
       return;
     }
     e.hp -= n;
-    e.hitT = 0.22;
+    e.hitT = 0.22; e.whiteT = 0.07; // clarão branco no instante do acerto, depois o vermelho
+    this.react(e, n, by);
     if (!e.pirate && !e.def.mortar && e.state !== 'chase' && e.state !== 'attack') this.alert(e); // levou tiro: ele e o grupo percebem
     if (e.hp <= 0) {
       e.state = 'dead'; e.timer = 5; e.deathT = 0;
+      e.downT = 0; e.reactT = 0;
+      { const pl = e.mesh.userData.pill; if (pl) { pl.rotation.x = 0; pl.position.y = 0; pl.scale.set(1, 1, 1); } }
       sfx.enemyDown(e.body.pos);
-      if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); }
+      if (G.vfx) { const p = e.body.pos; G.vfx.death({ x: p.x, y: p.y + 1.0 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333); }
+      if (this.G.melee) this.G.melee.clearMarks(e);
       this.G.world.collected.add(e.id);
       const r = Math.random();
-      const loot = r < 0.4 ? { municao: 6 } : r < 0.52 ? { bandagem: 1 } : r < 0.64 ? { cartucho: 4 } : null; // curativo só às vezes
+      let loot = r < 0.4 ? { municao: 6 } : r < 0.52 ? { bandagem: 1 } : r < 0.64 ? { cartucho: 4 } : null; // curativo só às vezes
       // piratas (e às vezes saqueadores) largam o sabre
       const dropChance = e.type === 'pirata' || e.type === 'fantasma' ? 0.45 : e.type === 'melee' ? 0.12 : 0;
       const sabre = dropChance && Math.random() < dropChance;
       if (by === 'L' || !G.net.online) { // o loot vai para quem matou
         this.G.hud.msg(`${e.def.nome} derrotado` + (loot ? '  ' + this.G.survival.add(loot) : ''));
-        if (sabre && !this.G.combat.owned.has('sabre') && this.G.combat.unlockWeapon('sabre') === true) this.G.hud.msg('Você pegou um Sabre pirata ★★★!');
+        if (sabre && !this.G.combat.owned.has('sabre') && this.G.combat.unlockWeapon('sabre', rollRarity(e.isl ? e.isl.diff || 0 : 0) + 1) === true) this.G.hud.msg(`Você pegou um Sabre pirata ${'★'.repeat(this.G.combat.rarOf('sabre'))}!`);
       } else this.G.hud.msg(`${e.def.nome} derrotado`);
       if (e.def.boss && G.drops) { // chefe: saco de loot no chão para quem pegar primeiro
         G.drops.dropAt(e.body.pos, bossLoot(e.def.boss));
-        G.hud.msg(e.def.boss === 'minigun' ? 'O Metralhador caiu! Pegue o saco de loot' : 'O escafandrista caiu e largou um saco de loot');
-        if (G.enemyNet) G.enemyNet.banner(e.def.boss === 'minigun' ? 'METRALHADOR DERROTADO' : 'ESCAFANDRISTA DERROTADO', 'O loot ficou no chão — pegue com E.', 'good');
+        G.hud.msg(`${e.def.nome} caiu! Pegue o saco de loot`);
+        if (G.enemyNet) G.enemyNet.banner(`${e.def.nome.toUpperCase()} DERROTADO`, 'O loot ficou no chão — pegue com E.', 'good');
       }
       if (G.net.online) {
         G.net.send({ t: 'edie', id: e.id, side: e.deathSide, to: by === 'L' ? null : by, loot: loot ? { ...loot, ...(sabre ? { arma_sabre: 1 } : {}) } : sabre ? { arma_sabre: 1 } : null });
@@ -335,8 +391,9 @@ export class Enemies {
       return;
     }
     const wave = this.pirateWave++;
-    // a partir da 2ª invasão, metade das vezes é um navio de abordagem (quem decide é o host)
-    if (wave >= 1 && Math.random() < 0.5 && G.naval && G.naval._isHost()) {
+    // a partir da 2ª invasão, metade das vezes é um navio de abordagem (quem decide é o host) —
+    // só depois que a jangada tem um CANHÃO instalado (antes disso vêm só balsas)
+    if (wave >= 1 && Math.random() < 0.6 && G.naval && G.naval._isHost() && G.naval.cannons.length) {
       G.naval.startBoarding();
       this.pirateSpawnTimer = between(PIRATE_BALANCE.interval);
       return;
@@ -371,6 +428,70 @@ export class Enemies {
       this._placeOnShip(e);
     }
   }
+  // Tripulação dos NAVIOS DE CANHÃO: fica nos canhões do convés. Se alguém invadir o navio, todos
+  // largam os canhões (o navio para de atirar) e defendem o convés. Tripulação toda morta = o navio
+  // afunda alguns segundos depois (naval.js).
+  spawnGunners(s) {
+    if (!this.auth) return;
+    const spots = [[1.2, 4.5], [-1.4, 0.2], [1.6, -2.6], [-0.6, -6.5], [-1.5, -3.8], [1.3, 1.9], [-1.2, 5.6]];
+    const n = Math.min(spots.length, 3 + Math.min(2, Math.floor((s.diff || 0) / 1.5)) + Math.floor((this.party - 1) / PARTY.extraPirateEvery));
+    let guns = 0, muskets = 0;
+    for (let i = 0; i < n; i++) {
+      const id = `${s.id}-g${i}`;
+      if (this.G.world.collected.has(id)) continue;
+      // papéis: 3º e 6º são MOSQUETEIROS (atiram em quem está na jangada); o resto opera os canhões
+      const musket = i === 2 || i === 5;
+      const e = this.spawn(id, musket ? 'pistoleiro' : pirateType(s.diff || 0), null, s.x, s.z);
+      e.pirate = true; e.ship = s; e.onDeckOf = s; e.state = 'gunner';
+      e.deckX = spots[i][0]; e.deckZ = spots[i][1];
+      e.role = musket ? 'musket' : 'gun'; e.slot = musket ? muskets++ : guns++ % CREW.gunZ.length;
+      e.reloadT = 1 + Math.random() * 2; e.musketT = 3 + Math.random() * 3; e.gunReady = false;
+      this._placeOnShip(e);
+    }
+  }
+  // Tripulante no convés do navio de canhão (host): anda até o canhão do bordo virado para a jangada,
+  // soca a pólvora (recarga), fica pronto e o navio só dispara pelas portinholas com alguém pronto
+  // nelas. Mosqueteiros vão para a amurada e atiram em quem está na jangada. Acerto no casco derruba.
+  _crewTick(e, dt) {
+    const s = e.ship, p = e.body.pos, G = this.G, side = s.facing || 1;
+    const z = e.role === 'gun' ? CREW.gunZ[e.slot] : CREW.musketZ[e.slot % CREW.musketZ.length];
+    const tx = side * (shipHalfWidth(z) - 0.8), tz = z;
+    // atravessa o convés pelo meio (não corta caminho por cima da amurada)
+    let gx = tx, gz = tz;
+    if (Math.sign(e.deckX) !== Math.sign(tx) && Math.abs(e.deckX) > 0.4) { gx = 0; gz = e.deckZ + (tz - e.deckZ) * 0.5; }
+    const dx = gx - e.deckX, dz = gz - e.deckZ, d = Math.hypot(dx, dz);
+    let pose = 'walk', spd = 0, prog = 0;
+    if (e.staggerT > 0) { e.staggerT -= dt; pose = 'stagger'; prog = 1 - e.staggerT / 0.6; }
+    else if (d > 0.08) {
+      const step = Math.min(d, CREW.walk * dt);
+      e.deckX += dx / d * step; e.deckZ += dz / d * step; spd = CREW.walk;
+      e.gunReady = false;
+      const [wx, wz] = rot(dx, dz, s.yaw);
+      e.yaw = lerpAngle(e.yaw, Math.atan2(wx, wz), Math.min(1, 10 * dt));
+    } else {
+      e.yaw = lerpAngle(e.yaw, Math.atan2(G.boat.x - p.x, G.boat.z - p.z), Math.min(1, 5 * dt)); // de frente para a jangada
+      if (e.role === 'gun') {
+        if (e.reloadT > 0) { e.reloadT -= dt; pose = 'hammer'; prog = (e.reloadT * 1.6) % 1; e.gunReady = false; } // socando a pólvora
+        else { e.gunReady = true; e.gunSide = side; pose = 'aim'; }
+      } else {
+        const T = this.pickTarget(e); e.tgt = T;
+        const dist = Math.hypot(T.pos.x - p.x, T.pos.z - p.z);
+        if (e.musketT > 0) { e.musketT -= dt; pose = e.musketT > CREW.musketCd[0] - 1.2 ? 'reload' : 'walk'; }
+        if (e.musketT <= CREW.aimTell && dist < CREW.musketRange && !T.dead && !T.downed) pose = 'aim'; // aviso: mirando
+        if (e.musketT <= 0) {
+          e.musketT = between(CREW.musketCd);
+          if (dist < CREW.musketRange && !T.dead && !T.downed) {
+            e.los = this.hasLos(e); e.aim = RANGED.aimTime * 0.6; e.burstLeft = 1; e.burstT = 0;
+            this._burst(e, T, dist, dt);
+          }
+        }
+      }
+    }
+    this._placeOnShip(e);
+    e.mesh.rotation.y = e.yaw;
+    e.netPose = pose; e.netSpd = spd; e.netProg = prog;
+    animateEnemy(e.mesh, spd, dt, pose, prog);
+  }
   // Navio encalhado na seca: a tripulação (que ainda não pulou) desce pelo costado e corre a pé.
   spawnDisembark(s) {
     if (!this.auth) return;
@@ -387,8 +508,15 @@ export class Enemies {
       e.cd = 0.6 + i * 0.4;
     }
   }
+  _defendDeck(e) {
+    const s = e.ship;
+    e.pirate = false; e.walker = false; e.onDeckOf = s; e.isl = s.deckIsl; e.zone = s.deckZone;
+    if (!s.deckIsl.enemies.includes(e)) s.deckIsl.enemies.push(e);
+    e.state = 'chase'; e.timer = 0; e.cd = 0.4 + Math.random() * 0.6; e.m = { state: 'idle', t: 0 };
+    e.body.vel.set(0, 0, 0); e.body.grounded = false;
+  }
   _placeOnShip(e) {
-    const s = e.ship, [ox, oz] = rot(0, e.deckZ, s.yaw);
+    const s = e.ship, [ox, oz] = rot(e.deckX || 0, e.deckZ, s.yaw);
     e.body.pos.set(s.x + ox, s.y + SHIP.deck + 0.1, s.z + oz);
     e.mesh.position.copy(e.body.pos);
   }
@@ -487,26 +615,86 @@ export class Enemies {
     animateEnemy(e.mesh, 0, dt, 'row', (e.rowT % (Math.PI * 2)) / (Math.PI * 2));
   }
 
-  // Reação a dano: tranco para trás + brilho vermelho rápido.
+  // Reação a dano: guarda de onde veio o golpe e a força dele. Cada acerto sai um pouco diferente
+  // (torce para um lado e para o outro); golpes fortes jogam o corpo bem mais.
+  react(e, n, by = 'L') {
+    const G = this.G, p = e.body.pos;
+    let src = null;
+    if (by === 'L') src = G.player.body.pos;
+    else { const r = G.net && G.net.remotes.get(by); if (r && r.mesh) src = r.mesh.getWorldPosition(this._rv || (this._rv = new THREE.Vector3())); }
+    e.reactAng = src ? Math.atan2(src.x - p.x, src.z - p.z) : e.yaw + (Math.random() - 0.5) * 2;
+    e.reactStr = clamp(n / 28, 0.35, 1.5) * (e.def.boss ? 0.45 : 1);
+    e.reactDur = 0.3 + 0.14 * e.reactStr;
+    e.reactT = e.reactDur;
+    e.reactTwist = -(e.reactTwist || (Math.random() < 0.5 ? 1 : -1)); // alterna o lado a cada acerto
+  }
+  // Derrubado (golpe pesado / final do combo): cai de costas, fica no chão um instante e levanta.
+  knockDown(e, dur = 1.25) {
+    if (e.def.boss || e.state === 'dead' || e.creature) return false;
+    e.downT = dur; e.downDur = dur;
+    return true;
+  }
+
+  // Reação a dano: brilho vermelho + o corpo reage (tranco na direção do golpe, braços soltos,
+  // amassa e estica) e, se foi derrubado, cai e levanta.
   _animateHit(e, dt) {
-    if (e.hitT <= 0 && !e.hitGlow) return;
-    e.hitT = Math.max(0, e.hitT - dt);
-    const k = e.hitT / 0.22;
-    for (const m of e.mats) if (m.emissive) { if (m.userData.ghost && k <= 0) m.emissive.setHex(0x1a6a5a); else m.emissive.setRGB(0.9 * k, 0.1 * k, 0.05 * k); }
-    e.hitGlow = k > 0;
-    const parts = e.mesh.userData.parts;
-    if (parts) { parts.torso.rotation.x -= Math.sin(k * Math.PI) * 0.45; parts.head.rotation.x -= Math.sin(k * Math.PI) * 0.3; }
+    if (this.G.melee) this.G.melee.hpBar(e); // barra de vida discreta depois de apanhar
+    if (e.hitT > 0 || e.hitGlow) {
+      e.hitT = Math.max(0, e.hitT - dt);
+      const k = e.hitT / 0.22, wk = e.whiteT > 0 ? Math.max(0, (e.whiteT -= dt) / 0.07) * 1.3 : 0;
+      for (const m of e.mats) if (m.emissive) { if (m.userData.ghost && k <= 0) m.emissive.setHex(0x1a6a5a); else m.emissive.setRGB(0.9 * k + wk, 0.1 * k + wk, 0.05 * k + wk); }
+      e.hitGlow = k > 0;
+    }
+    const pill = e.mesh.userData.pill;
+    if (pill && pill.userData.parts) { this._pillReact(e, pill, dt); return; }
+    const parts = e.mesh.userData.parts, k = e.hitT / 0.22;
+    if (parts && parts.torso) { parts.torso.rotation.x -= Math.sin(k * Math.PI) * 0.45; parts.head.rotation.x -= Math.sin(k * Math.PI) * 0.3; }
+  }
+  _pillReact(e, pill, dt) {
+    const P = pill.userData.parts;
+    let active = false;
+    if (e.reactT > 0) {
+      active = true;
+      e.reactT = Math.max(0, e.reactT - dt);
+      const u = 1 - e.reactT / e.reactDur, str = e.reactStr || 0.5;
+      // sobe rápido (~25% do tempo) e volta devagar, com um leve repique
+      const s = (u < 0.25 ? Math.sin(u / 0.25 * Math.PI / 2) : Math.cos((u - 0.25) / 0.75 * Math.PI / 2) ** 2) * str;
+      const rel = (e.reactAng ?? e.yaw) - e.yaw, fwd = Math.cos(rel), side = Math.sin(rel), tw = e.reactTwist || 1;
+      P.body.rotation.x -= fwd * 0.6 * s;            // golpe pela frente: joga o tronco para trás
+      P.body.rotation.z -= side * 0.5 * s;           // pelo lado: tomba para o outro lado
+      P.body.rotation.y += tw * 0.45 * s;            // torce (alterna o lado a cada acerto)
+      P.armL.rotation.z += (0.7 + 0.3 * tw) * s; P.armR.rotation.z -= (0.7 - 0.3 * tw) * s;
+      P.armL.rotation.x -= 0.55 * s; P.armR.rotation.x -= 0.45 * s;
+      P.legL.rotation.x += 0.25 * s * fwd; P.legR.rotation.x -= 0.2 * s * fwd; // tropeça
+      const sq = Math.sin(Math.min(1, u * 2.2) * Math.PI) * 0.11 * str;
+      pill.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6); // amassa com o impacto
+    }
+    if (e.downT > 0) {
+      active = true;
+      e.downT = Math.max(0, e.downT - dt);
+      const u = 1 - e.downT / e.downDur, sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+      const a = u < 0.26 ? sm(u / 0.26) : u < 0.62 ? 1 : 1 - sm((u - 0.62) / 0.38);
+      const bounce = u > 0.26 && u < 0.4 ? Math.sin((u - 0.26) / 0.14 * Math.PI) * 0.12 : 0;
+      pill.rotation.x = -1.4 * a + bounce;           // de costas no chão
+      pill.position.y = u < 0.26 ? Math.sin(u / 0.26 * Math.PI) * 0.25 : 0; // pulinho ao ser arremessado
+      P.armL.rotation.z += 1.1 * a; P.armR.rotation.z -= 1.1 * a;
+      P.legL.rotation.x -= 0.5 * a; P.legR.rotation.x -= 0.2 * a;
+      if (u >= 0.26 && !e.downThud) { e.downThud = true; sfx.kick(e.body.pos); if (this.G.vfx) this.G.vfx.dust(e.body.pos, 6, 0xcbb894, 2); }
+      if (e.downT <= 0) { pill.rotation.x = 0; pill.position.y = 0; e.downThud = false; }
+    }
+    if (!active && (pill.scale.y !== 1 || pill.rotation.x !== 0)) { pill.scale.set(1, 1, 1); pill.rotation.x = 0; pill.position.y = 0; }
   }
 
   // ---------- piratas no seco ----------
   isDry(x, z) { return sea.level < this.G.world.seabedHeight(x, z) + 0.3; }
   // Pirata vira "andarilho": anda pelo fundo seco atrás dos jogadores (IA de terra numa arena de areia).
-  toLand(e, x = e.body.pos.x, z = e.body.pos.z) {
-    const G = this.G, gy = G.world.seabedHeight(x, z);
+  // keepY: caiu da jangada — continua caindo de onde está (gravidade), sem pular para o chão
+  toLand(e, x = e.body.pos.x, z = e.body.pos.z, keepY = false) {
+    const G = this.G, gy = G.world.seabedHeight(x, z), fromY = e.body.pos.y;
     this._removeRaft(e); this._removeHook(e);
     e.pirate = false; e.walker = true; e.ship = null; e.grapple = null;
     e.isl = { id: `seco-${e.id}`, x, z, R: 90, rooms: [], enemies: [], minY: gy - 6, set: { y: gy - 0.6 } };
-    e.body.pos.set(x, gy + 0.4, z); e.body.vel.set(0, 0, 0); e.body.grounded = false; e.body.groundSet = null;
+    e.body.pos.set(x, keepY ? Math.max(fromY, gy) : gy + 0.4, z); e.body.vel.set(0, keepY ? e.body.vel.y : 0, 0); e.body.grounded = false; e.body.groundSet = null;
     e.mesh.rotation.set(0, e.yaw, 0);
     e.state = 'chase'; e.timer = 0; e.cd = 0.5; e.m = { state: 'idle', t: 0 };
   }
@@ -522,8 +710,11 @@ export class Enemies {
     const G = this.G, boat = G.boat, p = e.body.pos;
     if (!this.isDry(p.x, p.z)) { this.toSea(e); return true; }
     const T = e.tgt;
-    if (T && T.aboard && Math.hypot(boat.x - p.x, boat.z - p.z) < boat.set.radius + 5) {
-      e.walker = false; e.pirate = true; e.isl = null; this._startPirateGrapple(e); return true;
+    const bd = Math.hypot(boat.x - p.x, boat.z - p.z);
+    if (T && T.aboard && bd < boat.set.radius + 5) {
+      // colado na jangada: pula e escala a borda (parkour); mais longe: lança o gancho
+      e.walker = false; e.pirate = true; e.isl = null;
+      this._startPirateGrapple(e, this._findPirateLanding(p, boat), bd < boat.set.radius + 2); return true;
     }
     return false;
   }
@@ -551,20 +742,27 @@ export class Enemies {
     e.burstLeft--; e.burstT = e.def.burstGap || 0.13;
     if (e.def.spinUp && e.burstLeft === 0) { e.heat = 1; e.cd = e.def.cd * (0.9 + Math.random() * 0.3); } // superaqueceu: janela para atacar
     if (e.los === false || T.dead) return;
-    const moving = Math.hypot(T.vel.x, T.vel.z) > 3 ? 0.12 : 0; // correndo é mais difícil de acertar
+    // confere a linha de visão NA HORA do tiro (antes valia a de até 0,2 s atrás — e os piratas no
+    // convés "sempre enxergavam": atiravam através das paredes da jangada)
+    if (!this.hasLos(e)) { e.aim = 0; return; }
+    const spd = Math.hypot(T.vel.x, T.vel.z), R = RANGED;
+    const moving = spd > 4.5 ? R.moveLoss[1] : spd > 1.2 ? R.moveLoss[0] : 0; // andando/correndo é mais difícil de acertar
+    const aimK = R.aimStart + (1 - R.aimStart) * Math.min(1, (e.aim || 0) / R.aimTime);
+    const diff = Math.min(4, Math.max(0, this.G.world.difficulty(p.x, p.z) | 0)), dmgMul = R.dmgByDiff[diff];
     const from = new THREE.Vector3(p.x, p.y + 1.3, p.z), n = e.def.pellets || 1;
     const snd = e.type === 'soldado' || e.type === 'metralhador' ? 'rifle' : e.def.pellets ? 'shotgun' : e.type === 'pistoleiro' ? 'revolver' : 'pistol';
     let hits = 0;
     for (let k = 0; k < n; k++) {
-      const hit = Math.random() < (e.def.acc || 0.6) - dist * (e.def.pellets ? 0.035 : 0.012) - moving;
-      const miss = hit ? 0 : 0.8 + Math.random() * 1.2, ma = Math.random() * 6.28;
+      const chance = clamp((e.def.acc || 0.55) * aimK - dist * (e.def.pellets ? R.pelletLoss : R.distLoss) - moving, R.minHit, R.maxHit);
+      const hit = Math.random() < chance;
+      const miss = hit ? 0 : 1.2 + Math.random() * 2.2, ma = Math.random() * 6.28; // erro bem visível (passa longe)
       const to = new THREE.Vector3(pp.x + Math.cos(ma) * miss, pp.y + 1.2 + (hit ? 0 : 0.4), pp.z + Math.sin(ma) * miss);
       G.combat.tracer(from, to, 0xffb060);
       if (k === 0) G.enemyNet.shotFx(from, to, snd);
       if (hit) hits++;
     }
     sfx.gun(p, snd);
-    if (hits) this.hurt(T, e.def.dmg * hits, e.def.nome, e, { k: 'shot' });
+    if (hits) this.hurt(T, Math.max(1, Math.round(e.def.dmg * dmgMul)) * hits, e.def.nome, e, { k: 'shot' });
     e.swing = 0.25;
   }
 
@@ -600,6 +798,18 @@ export class Enemies {
   }
 
   _animateDeath(e, dt) {
+    if (e.fling) { // morto pelo golpe: o corpo voa na direção do golpe e quica no chão
+      const f = e.fling, p = e.body.pos;
+      f.vy -= CFG.gravity * dt;
+      const nx = p.x + f.vx * dt, nz = p.z + f.vz * dt;
+      if (this.G.colliders.segmentBlocked(p.x, p.y + 0.8, p.z, nx, p.y + 0.8, nz)) { f.vx *= -0.25; f.vz *= -0.25; } // bateu na parede
+      else { p.x = nx; p.z = nz; }
+      p.y += f.vy * dt;
+      if (p.y <= f.y0) { p.y = f.y0; if (f.vy < -3) f.vy *= -0.3; else f.vy = 0; f.vx *= 0.6; f.vz *= 0.6; }
+      if (p.y === f.y0 && Math.abs(f.vx) + Math.abs(f.vz) < 0.3) e.fling = null;
+      if (e.deathT < 0.6) e.mesh.rotation.y += (f.vx * 0.3 + f.vz * 0.2) * dt * 3; // gira no ar
+      e.mesh.position.copy(p);
+    }
     if (e.flung) { // caiu da torre derrubada
       const f = e.flung, gy = (e.isl ? e.isl.set.y : 0) + 0.6;
       f.vy -= 9.8 * dt; e.body.pos.x += f.vx * dt; e.body.pos.z += f.vz * dt; e.body.pos.y += f.vy * dt;
@@ -670,7 +880,8 @@ export class Enemies {
     return best;
   }
 
-  _startPirateGrapple(e, landing = this._findPirateLanding(e.body.pos, this.G.boat)) {
+  // parkour = pulo curto até a borda da jangada (sem gancho), usado por quem está a pé ao lado dela
+  _startPirateGrapple(e, landing = this._findPirateLanding(e.body.pos, this.G.boat), parkour = false) {
     const boat = this.G.boat, p = e.body.pos;
     const [lx, lz] = boat.toLocal(p.x, p.z);
     const length = Math.hypot(lx, lz) || 1;
@@ -681,9 +892,11 @@ export class Enemies {
         ? { x: landing.x, z: landing.z, y: landing.y }
         : { x: lx / length * targetRadius, z: lz / length * targetRadius, y: 0.3 },
       elapsed: 0,
-      duration: 0.72,
+      duration: parkour ? 0.55 : 0.72,
+      arc: parkour ? 1.1 : 2.4,
     };
     e.state = 'grapple';
+    if (parkour) return; // sem corda nem gancho
 
     const positions = new Float32Array(6);
     const geometry = new THREE.BufferGeometry();
@@ -742,12 +955,27 @@ export class Enemies {
     const G = this.G, boat = G.boat, b = e.body, p = b.pos;
     if (e.state === 'dead') { this._animateDeath(e, dt); return; }
     const T = this.pickTarget(e), pp = T.pos; e.tgt = T;
-    e.netPose = e.state === 'approach' ? 'row' : e.state === 'grapple' ? 'leap' : 'walk'; e.netProg = 0; e.netSpd = 0;
+    e.netPose = e.state === 'approach' ? 'row' : e.state === 'grapple' ? 'leap' : e.state === 'swim' ? 'swim' : 'walk'; e.netProg = 0; e.netSpd = 0;
     e.cd -= dt;
     if (e.skillHold > 0) e.skillHold -= dt; else e.skillPose = null;
+    if (e.state === 'gunner') { // nos canhões do navio de batalha
+      const s = e.ship;
+      if (!s || s.sinkT > 0) { this.damage(e, 9999); return; }
+      if (s.stranded) { this.toLand(e, s.x + Math.sin(s.yaw + Math.PI / 2) * 4, s.z + Math.cos(s.yaw + Math.PI / 2) * 4); return; }
+      // invadiram o navio: TODA a tripulação larga os canhões e vem defender o convés
+      if (s.alert || this.P.some((T) => !T.dead && this.G.naval.onShip(s, T.pos))) {
+        if (!s.alert) { s.alert = true; if (G.melee) G.melee.say(p.clone(), 'ALERTA!', '#ff6a4a', true); }
+        this._defendDeck(e); e.cd = 0.3 + Math.random() * 0.9; e.alertT = 0.4;
+        return;
+      }
+      this._crewTick(e, dt);
+      return;
+    }
     if (e.state === 'onShip') { // no navio esperando a vez de pular
       if (!e.ship || e.ship.sinkT > 0) { this.damage(e, 9999); return; }
       if (e.ship.stranded) { this.toLand(e, e.ship.x + Math.sin(e.ship.yaw + Math.PI / 2) * 4, e.ship.z + Math.cos(e.ship.yaw + Math.PI / 2) * 4); return; } // navio encalhado: desce e vai a pé
+      // invadiram o navio: a tripulação larga a abordagem e defende o convés
+      if (this.P.some((T) => !T.dead && this.G.naval.onShip(e.ship, T.pos))) { this._defendDeck(e); return; }
       this._placeOnShip(e);
       e.yaw = lerpAngle(e.yaw, Math.atan2(boat.x - p.x, boat.z - p.z), Math.min(1, 6 * dt));
       e.mesh.rotation.y = e.yaw;
@@ -781,7 +1009,7 @@ export class Enemies {
       const targetY = boat.set.y + action.local.y;
       p.set(
         action.from.x + (x - action.from.x) * progress,
-        action.from.y + (targetY - action.from.y) * progress + Math.sin(progress * Math.PI) * 2.4,
+        action.from.y + (targetY - action.from.y) * progress + Math.sin(progress * Math.PI) * (action.arc ?? 2.4),
         action.from.z + (z - action.from.z) * progress
       );
       this._updateHookVisual(e, progress);
@@ -803,29 +1031,26 @@ export class Enemies {
       }
       return;
     }
+    if (e.state === 'swim') { this._updateSwim(e, dt); return; }
     if (e.state !== 'boarded') return;
 
     const [playerX, playerZ] = boat.toLocal(pp.x, pp.z);
     const dx = playerX - e.local.x, dz = playerZ - e.local.z, distance = Math.hypot(dx, dz);
     let moved = 0;
     const mres = G.melee && !e.def.ranged ? G.melee.enemyTick(e, dt, Math.hypot(pp.x - p.x, pp.z - p.z)) : null; // aviso/golpe/guarda
+    if (!mres && G.melee) G.melee.applyKnock(e, dt); // atiradores não passam pelo corpo a corpo: o empurrão é aplicado aqui
     if (e.knock) [e.local.x, e.local.z] = boat.toLocal(p.x, p.z);
     // no convés também revezam: quem não está engajado espera mais afastado
     const stopAt = e.def.ranged ? Math.min(3.4, Math.max(2.2, boat.set.radius * 0.8)) : e.engaged === false ? Math.min(3.6, Math.max(2.4, boat.set.radius * 0.9)) : e.def.range * 0.7;
     if (e.def.ranged && e.def.burst !== 0 && !T.dead && !T.downed) { // pistoleiro a bordo: atira de onde está
       if (e.cd <= 0 && distance < e.def.range) { e.cd = e.def.cd * (0.85 + Math.random() * 0.4); e.burstLeft = e.def.burst ?? 1; e.burstT = 0.35; }
-      e.los = true; this._burst(e, T, distance, dt);
+      e.los = this.hasLos(e); e.aim = e.los ? (e.aim || 0) + dt : 0; this._burst(e, T, distance, dt);
     }
+    const preX = e.local.x, preZ = e.local.z; // onde ele estava antes de andar neste quadro
     if (!T.dead && !T.downed && distance > stopAt && !(mres && mres.hold)) {
       moved = Math.min(distance - stopAt, (e.engaged === false ? 0.45 : 1) * e.def.speed * dt);
       e.local.x += dx / distance * moved;
       e.local.z += dz / distance * moved;
-      const radius = Math.max(1.5, Math.min(boat.set.radius - 0.75, 3.8));
-      const localLength = Math.hypot(e.local.x, e.local.z);
-      if (localLength > radius) {
-        e.local.x *= radius / localLength;
-        e.local.z *= radius / localLength;
-      }
     }
     if (!(mres && mres.hold)) { // no convés também não se empilham
       for (const o of this.list) {
@@ -833,6 +1058,15 @@ export class Enemies {
         const ox = e.local.x - o.local.x, oz = e.local.z - o.local.z, d = Math.hypot(ox, oz);
         if (d > 0.001 && d < 1.2) { e.local.x += ox / d * (1.2 - d) * 3 * dt; e.local.z += oz / d * (1.2 - d) * 3 * dt; }
       }
+    }
+    // Borda do convés: andando sozinhos, os piratas não saem da jangada — o passo que o levaria para
+    // fora do piso simplesmente não acontece (como uma parede). NUNCA reposiciona: antes ele era
+    // colocado de volta numa posição guardada (ou puxado para um raio fixo) e "teleportava" para o
+    // meio da jangada quando relava na água ou a jangada balançava. Um empurrão (golpe, chute) pode
+    // jogá-lo no mar: aí ele nada de volta e escala a borda.
+    if (!this.isDry(boat.x, boat.z) && !e.knock && (e.local.x !== preX || e.local.z !== preZ) &&
+        !this._deckUnder(e.local.x, e.local.z, e.local.y, 0) && this._deckUnder(preX, preZ, e.local.y, 0)) {
+      e.local.x = preX; e.local.z = preZ;
     }
     const [x, z] = boat.toWorld(e.local.x, e.local.z);
     const previousY = p.y;
@@ -843,19 +1077,12 @@ export class Enemies {
     [e.local.x, e.local.z] = boat.toLocal(p.x, p.z);
     e.local.y = p.y - boat.set.y;
     if (p.y < boat.set.y - 0.5) {
-      if (this.isDry(p.x, p.z)) { this.toLand(e); return; } // caiu no fundo seco: anda a pé
-      e.state = 'approach';
-      p.y = G.startup.waterLevel + 0.55;
-      b.vel.set(0, 0, 0);
-      b.grounded = false;
-      b.groundSet = null;
-      e.raft = this._makePirateRaft();
-      G.scene.add(e.raft);
-      this._rideRaft(e, 0);
+      if (this.isDry(p.x, p.z)) { this.toLand(e, p.x, p.z, true); return; } // caiu no fundo seco: anda a pé
+      this._startSwim(e);
       return;
     }
     const pdx = pp.x - p.x, pdz = pp.z - p.z, playerDistance = Math.hypot(pdx, pdz);
-    e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
+    if (!(G.melee && G.melee.lockYaw(e))) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
     void playerDistance;
     e.mesh.position.copy(p);
     e.mesh.rotation.y = e.yaw;
@@ -863,6 +1090,57 @@ export class Enemies {
     e.netPose = mres ? mres.pose : 'walk'; e.netProg = mres ? mres.progress || 0 : 0; e.netSpd = dt > 0 ? moved / dt : 0;
     this._animateHit(e, dt);
     if (e.swing > 0) e.swing = Math.max(0, e.swing - dt);
+  }
+
+  // ---------- piratas nadando ----------
+  // Caiu (ou foi jogado) no mar: nada até a jangada e escala a borda. Se a jangada for embora
+  // rápido demais, ele fica para trás e afunda.
+  _startSwim(e) {
+    const G = this.G, p = e.body.pos, b = e.body;
+    e.state = 'swim'; e.local = null; e.knock = null; e.swimT = 0;
+    b.vel.set(0, 0, 0); b.grounded = false; b.groundSet = null;
+    p.y = waveHeight(p.x, p.z, clock()) - 0.95 * (e.def.scale || 1);
+    e.mesh.rotation.set(0, e.yaw, 0);
+    sfx.splash(p, true);
+    if (G.vfx) G.vfx.dust({ x: p.x, y: p.y + 0.9, z: p.z }, 6, 0xdff4ff, 3);
+    if (e.pushedBy && performance.now() - (e.pushedAt || 0) < 1500 && G.melee) { // jogado para fora da jangada (chute/golpe)
+      G.melee.say(p, 'AO MAR!', '#7fd8ff', true);
+      this.damage(e, 10, e.pushedBy);
+    }
+    e.pushedBy = null;
+  }
+  _updateSwim(e, dt) {
+    const G = this.G, boat = G.boat, p = e.body.pos;
+    e.swimT = (e.swimT || 0) + dt;
+    if (this.isDry(p.x, p.z)) { this.toLand(e, p.x, p.z); return; }
+    const dx = boat.x - p.x, dz = boat.z - p.z, cd = Math.hypot(dx, dz) || 1;
+    if (cd > 70 || e.swimT > 90) { this.killSilently(e, `${e.def.nome} ficou para trás e afundou.`); return; }
+    const landing = this._findPirateLanding(p, boat);
+    if (landing && landing.distance < 1.4 && e.swimT > 0.6) { this._startPirateGrapple(e, landing, true); return; } // escala a borda
+    e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), Math.min(1, 5 * dt));
+    const sp = Math.max(2.3, e.def.speed * 0.72);
+    if (e.knock) { p.x += e.knock.x * dt; p.z += e.knock.z * dt; const k = Math.exp(-5 * dt); e.knock.x *= k; e.knock.z *= k; if (Math.abs(e.knock.x) + Math.abs(e.knock.z) < 0.05) e.knock = null; }
+    else { p.x += Math.sin(e.yaw) * sp * dt; p.z += Math.cos(e.yaw) * sp * dt; }
+    p.y = waveHeight(p.x, p.z, clock()) - 0.95 * (e.def.scale || 1) + Math.sin(e.swimT * 5) * 0.04;
+    e.mesh.position.copy(p);
+    e.mesh.rotation.set(0, e.yaw, 0);
+    animateEnemy(e.mesh, sp, dt, 'swim', 0);
+    e.netPose = 'swim'; e.netProg = 0; e.netSpd = sp;
+    if (G.vfx && Math.random() < dt * 6) G.vfx.dust({ x: p.x + Math.sin(e.yaw) * 0.6, y: p.y + 0.95, z: p.z + Math.cos(e.yaw) * 0.6 }, 1, 0xe8f6ff, 1.5); // marola das braçadas
+    this._animateHit(e, dt);
+  }
+
+  // Tem piso da jangada embaixo deste ponto (coordenadas locais do barco; ly = altura dos pés)?
+  _deckUnder(lx, lz, ly, margin = 0.25) {
+    for (const c of this.G.boat.set.items) {
+      let x = lx - c.x, z = lz - c.z;
+      if (c.yaw) [x, z] = rot(x, z, -c.yaw);
+      if (c.type === 'cyl') { if (Math.hypot(x, z) > c.hx) continue; }
+      else if (Math.abs(x) > c.hx - margin || Math.abs(z) > c.hz - margin) continue;
+      const top = c.y + c.hy;
+      if (top <= ly + 1.0 && top >= ly - 2.0) return true;
+    }
+    return false;
   }
 
   // Linha de visão do olho do inimigo até o peito do jogador (paredes, troncos, terreno bloqueiam)
@@ -892,6 +1170,7 @@ export class Enemies {
     e.state = 'chase'; react(e);
     for (const o of this.list) {
       if (o === e || o.isl !== e.isl || o.state === 'dead' || o.state === 'chase' || o.state === 'attack' || o.def.mortar) continue;
+      if (Math.abs(o.body.pos.y - e.body.pos.y) > 4.5) continue; // o alerta não atravessa andares
       if (Math.hypot(o.body.pos.x - e.body.pos.x, o.body.pos.z - e.body.pos.z) < 14) { o.state = 'chase'; o.timer = 0; react(o); }
     }
   }
@@ -973,8 +1252,13 @@ export class Enemies {
   }
 
   think(e, dist, pdx, pdz) {
-    const T = e.tgt || this.localT, def = e.def, alive = !T.dead && !T.downed; // caído: inimigos perdem o interesse
-    e.los = dist < SIGHT + 10 ? this.hasLos(e) : false;
+    const T = e.tgt || this.localT, def = e.def;
+    // outro andar (prédios, Leviatã, torre-espiral): não percebe nem persegue quem está acima/abaixo —
+    // só os postos no alto (torres) continuam atirando para baixo
+    const sameLevel = e.post || !T.pos || Math.abs(T.pos.y - e.body.pos.y) < 4.5;
+    const alive = !T.dead && !T.downed && sameLevel; // caído (ou fora do andar): inimigos perdem o interesse
+    e.los = dist < SIGHT + 10 && sameLevel ? this.hasLos(e) : false;
+    if (!e.los) e.aim = 0; // perdeu você de vista: a pontaria recomeça
     switch (e.state) {
       case 'idle': case 'patrol': case 'search': {
         // só percebe quem ENXERGA: dentro do cone à frente e sem parede no meio (ou muito perto)
@@ -983,8 +1267,9 @@ export class Enemies {
         if (alive && ((dist < sight && e.los && facing > FOV_COS) || dist < HEAR)) { this.alert(e); break; }
         if (e.state === 'patrol') { if (!e.goal || Math.hypot(e.goal[0] - e.body.pos.x, e.goal[1] - e.body.pos.z) < 1) { e.state = 'idle'; e.timer = 2 + Math.random() * 3; } }
         else if (e.timer <= 0 && !e.post) {
-          const a = Math.random() * 6.28, d = Math.random() * (e.isl.R - 2);
-          e.goal = [e.isl.x + Math.cos(a) * d, e.isl.z + Math.sin(a) * d]; e.state = 'patrol';
+          if (e.zone) { const zn = e.zone, [gx, gz] = rot((Math.random() * 2 - 1) * zn.hw, (Math.random() * 2 - 1) * zn.hd, zn.yaw); e.goal = [zn.x + gx, zn.z + gz]; }
+          else { const a = Math.random() * 6.28, d = Math.random() * (e.isl.R - 2); e.goal = [e.isl.x + Math.cos(a) * d, e.isl.z + Math.sin(a) * d]; }
+          e.state = 'patrol';
         } else if (e.post && e.timer <= 0) { e.timer = 2 + Math.random() * 3; e.lookYaw = Math.random() * 6.28; } // vigia olhando em volta
         break;
       }
@@ -1041,7 +1326,8 @@ export class Enemies {
       }
       // corpo a corpo: aviso -> golpe -> recuperação, guarda, atordoamento (sistema Melee)
       let mres = null;
-      if (!e.def.ranged && dist < 7 && G.melee) mres = G.melee.enemyTick(e, dt, dist);
+      if (!e.def.ranged && dist < 7 && G.melee && Math.abs(pp.y - p.y) < 4.5) mres = G.melee.enemyTick(e, dt, dist); // só no mesmo andar
+      else if (G.melee && e.knock) G.melee.applyKnock(e, dt); // atirador chutado/empurrado
       if (e.state === 'chase' && e.goal && e.los === false && thinkNow) e.goal = this.route(e, pp.x, pp.z);
       if (e.skillHold > 0) e.skillHold -= dt; else e.skillPose = null;
       if ((mres && mres.hold) || e.post || e.skillHold > 0) { mx = 0; mz = 0; } // usando habilidade: parado
@@ -1083,6 +1369,7 @@ export class Enemies {
         if (G.melee) G.melee.setTell(e, e.spinning > 0 ? { heavy: true } : null, 1 - Math.max(0, e.spinning) / e.def.spinUp);
         if (Math.random() < dt * 14) sfx.click(p, 0.6 + (1 - e.spinning / e.def.spinUp));
       }
+      if (e.los) e.aim = (e.aim || 0) + dt; // mirando: a pontaria vai melhorando
       this._burst(e, T, dist, dt);
       // Movimento + colisão (o mesmo resolvedor do jogador). Não saem da ilha.
       const prevY = p.y;
@@ -1091,11 +1378,18 @@ export class Enemies {
       const icx = e.isl.cx ?? e.isl.x, icz = e.isl.cz ?? e.isl.z; // estruturas do mar: presos na sala/pontão
       const ix = p.x - icx, iz = p.z - icz, il = Math.hypot(ix, iz), maxR = e.isl.R - 0.6;
       if (il > maxR) { p.x = icx + (ix / il) * maxR; p.z = icz + (iz / il) * maxR; }
+      if (e.zone) { // guarda de sala: persegue, mas não sai do próprio cômodo
+        const zn = e.zone; let [zx, zz] = rot(p.x - zn.x, p.z - zn.z, -zn.yaw);
+        if (Math.abs(zx) > zn.hw || Math.abs(zz) > zn.hd) {
+          zx = clamp(zx, -zn.hw, zn.hw); zz = clamp(zz, -zn.hd, zn.hd);
+          const [wx, wz] = rot(zx, zz, zn.yaw); p.x = zn.x + wx; p.z = zn.z + wz;
+        }
+      }
       G.colliders.resolve(b, prevY);
       if (p.y < (e.isl.minY ?? -3)) { p.y = (e.isl.minY != null ? e.isl.set.y + 1 : 1.5); b.vel.y = 0; }
 
       const facePlayer = e.state === 'chase' || e.state === 'attack' || e.state === 'retreat';
-      if (facePlayer) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
+      if (facePlayer && !(G.melee && G.melee.lockYaw(e))) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt)); // no fim do aviso ele para de girar
       else if (e.post && e.lookYaw != null) e.yaw = lerpAngle(e.yaw, e.lookYaw, Math.min(1, 1.5 * dt));
       else if (mx || mz) e.yaw = lerpAngle(e.yaw, Math.atan2(mx, mz), Math.min(1, 8 * dt));
       e.mesh.position.copy(p);

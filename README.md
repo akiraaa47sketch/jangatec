@@ -1,6 +1,6 @@
 <p align="center"><img src="client/public/jangatec-logo.png" alt="Jangatec" width="560"></p>
 
-# Maré Alta — protótipo
+# Jangatec — protótipo
 
 Jogo 3D de sobrevivência, exploração e construção em alto-mar, no navegador.
 Three.js e Cannon-es no frontend, Node.js + WebSocket no backend.
@@ -45,12 +45,17 @@ uso troca as duas de lugar).
 | Tecla | Ação |
 |---|---|
 | W A S D / Shift | andar / correr |
+| Ctrl (segurar) | agachar (anda devagar; só levanta se houver espaço em cima) |
 | Espaço | pular, subir em bordas, sair da água |
 | Mouse ou setas | câmera |
 | E | abrir caixa / instalar vela; controlar vela depois da partida |
 | Z / C | soldar durante o build / girar vela perto do mastro |
 | Botão esquerdo | pegar a peça contornada de verde |
 | Q | soltar a peça carregada |
+| Roda do mouse (construindo) | aproximar / afastar a peça carregada |
+| Shift + roda · E (construindo) | girar a peça 15° no vertical (Shift+E ao contrário) |
+| C (construindo) | inclinar a peça 15° (Shift+C ao contrário) |
+| T (construindo) | endireitar (tira a inclinação, giro em múltiplos de 90°) |
 | Mouse + WASD | virar câmera, arrastar a peça e andar |
 | G (construindo) | teletransportar a peça para o ponto indicado pela mira |
 | B (construindo) | build assistida: pontos de encaixe e alinhamento automático |
@@ -59,10 +64,12 @@ uso troca as duas de lugar).
 | Botão direito no gizmo | mover a câmera sem sair da rotação |
 | Botão direito fora do gizmo / Esc | cancelar e restaurar a peça |
 | X | dessoldar peça fixada próxima |
-| Clique / botão direito | atacar ou atirar / bloquear ou mirar fora do build mode |
-| Segurar clique | carregar golpe pesado (depois do golpe leve) |
-| Botão do meio | chute que quebra a guarda |
+| Clique / botão direito | atacar ou atirar / defender ou mirar fora do build mode |
+| Segurar e soltar o clique | investida carregada (arma branca) |
+| Botão do meio | chute que quebra a guarda e empurra |
+| R (arma branca) | pistola de pederneira na mão esquerda |
 | Q | esquivar (fora do build) |
+| Ctrl | agachar · correndo: deslizar · caindo: rolar (evita dano de queda) |
 | V (segurar) | falar no chat de voz |
 | G · F3 | opções gráficas · contador de FPS |
 | 1 2 3 / roda do mouse | trocar entre armas do hotbar / inventário |
@@ -86,10 +93,9 @@ das peças da jangada (e no encaixe vazio do convés) e da peça carregada; a pe
 vizinha (múltiplos de 90°) e gruda no ponto mais próximo, em cima ou encostada do lado. A solda usa a
 posição exata do encaixe.
 
-**Combate corpo a corpo** (`client/src/systems/melee.js`): golpe leve sai no clique, cliques guardados
-emendam o combo, segurar carrega o pesado, bloquear antes do impacto é finta, chute quebra a guarda,
-golpes simultâneos fazem as espadas se chocarem (CLANG). Inimigos defendem, revidam e chutam quem só
-bloqueia. Sons sintetizados em `client/src/core/sfx.js`. Inimigos usam linha de visão
+**Combate corpo a corpo** (`client/src/systems/melee.js`), no estilo Sea of Thieves: clique = golpe da
+sequência (dá para andar e pular golpeando), segurar e soltar = investida, defender segura tudo de frente
+e rebate o golpe leve do inimigo, chute quebra a guarda. Inimigos defendem, recuam e chutam quem só defende. Sons sintetizados em `client/src/core/sfx.js`. Inimigos usam linha de visão
 (`Colliders.segmentBlocked`): não veem, atiram nem batem através de paredes e saem/entram pelas portas.
 
 **Fortes de sucata** (`client/src/world/scrap.js`, `client/src/systems/siege.js`): em ilhas grandes, muro de
@@ -127,17 +133,21 @@ nem se cura, se arrasta devagar e sangra por 45 s (golpes encurtam o tempo). Um 
 **segurando E perto dele por 2,5 s** (volta com 35 de vida). Sem ajuda, ou se todos caírem, ele morre e
 renasce no barco. Jogando solo, morrer continua levando direto ao barco.
 
-**Corpo a corpo** (`client/src/systems/melee.js`, constantes em `MELEE`): com arma branca, clique =
-golpe leve rápido (combo de 3 com animações variadas: corte, revés e um final aleatório — estocada,
-uppercut ou giro de 360°), segurar o clique = golpe pesado carregado (pancada ou giro; quebra a
-guarda e interrompe ataques), botão direito = bloquear (no instante do golpe vira **parry**: o inimigo
-fica atordoado e o próximo golpe é crítico), **[Q] = esquiva** com invencibilidade. Golpes, bloqueios e
-esquivas gastam **estamina** (barra dourada sob a vida); sem estamina a guarda quebra. A esquiva é
-cambalhota (frente/trás) ou passo lateral, e o parry tem animação própria com faíscas. Os inimigos
-avisam antes de bater (luva brilhando + "!" vermelho = leve, "!!" amarelo = pesado), têm golpes por
-tipo (golpes variados, combos de 2–3, pancada em área), avançam no golpe, às vezes **desviam** ou
-defendem, ficam atordoados com estrelas, rodeiam o
-jogador e no máximo 2 atacam ao mesmo tempo. Impactos têm hit-stop, empurrão e números de dano.
+**Corpo a corpo** (`client/src/systems/melee.js`, constantes em `MELEE`, repertório dos inimigos em
+`MOVES`, tempos do golpe deles em `STRIKE`): com arma branca, clique = sequência corte → revés → corte forte
+com passo à frente (movimento livre durante o golpe); segurar o clique e soltar = investida que dispara
+para a frente e acerta o primeiro no caminho (derruba e quebra a guarda). Botão direito = defender: segura
+tudo de frente sem gastar nada; o golpe leve do inimigo rebate (ele fica aberto), o pesado empurra, chute e
+golpe ⚠ quebram a defesa. **[Q]** esquiva, chute (botão do meio) empurra e quebra a guarda — perto da borda
+joga o pirata no mar — e **[R]** dispara a pistola de pederneira da mão esquerda. O corpo a corpo não gasta
+fôlego. Os inimigos armam o golpe com o próprio movimento do corte e o dano cai quando a lâmina passa; param
+de girar no fim do aviso, no máximo 2 atacam juntos e reagem no 3º golpe seguido (defendem ou recuam).
+Em 1ª pessoa os golpes são arcos calculados em volta do ombro (`ARCS` em `player/viewmodel.js`).
+
+**Movimento e parkour** (`client/src/player/player.js`, constantes em `MOVE`): aceleração com embalo
+(no ar o controle só ajusta a direção), coyote time e pulo guardado, agarrar bordas no ar indo para a
+frente, vault automático correndo contra obstáculos baixos, deslize (correndo + Ctrl) e rolamento na
+aterrissagem (Ctrl pouco antes de tocar o chão) que evita o dano da queda.
 
 As **armas** usam o mesmo modelo detalhado em 1ª e 3ª pessoa (`client/src/player/viewmodel-parts.js`):
 madeira texturizada, cantos chanfrados, gatilho com guarda-mato e detalhes por arma (fita, pregos
@@ -191,7 +201,12 @@ cada um sai diferente (força, velocidade, tamanho, lado e sentido de giro sorte
 - **Revólver em 3D** (`client/public/models/revolver.glb`): modelo do Tripo com texturas PBR (madeira entalhada,
   latão, metal oxidado), ~1,9 mi → ~30 mil triângulos, **tambor separado** detectado automaticamente
   (`tools/process-revolver.mjs`), que gira e abre para o lado na recarga, e red dot sobre a armação.
-- **Mãos 3D em 1ª pessoa** (`client/public/models/mao.glb`): modelo do Tripo com textura PBR (pele, normal e
+- **Luvas de desenho** (`client/public/models/mao.glb` e `mao_3p.glb`, desde a v0.47): modelo do Tripo com dois
+  braços-mangueira e luvas de 3 dedos + polegar, **rigado automaticamente** por `tools/rig-cartoon-hand.mjs`
+  (corta o braço acima do punho da luva, acha os dedos — mesmo dobrados e colados — pela distância geodésica
+  a partir do pulso, cria os 12 ossos e os pesos; `node rig-cartoon-hand.mjs braços.glb mao.glb 14000`, e
+  `2500` para a versão da 3ª pessoa). O braço da 1ª pessoa vira mangueira com o raio do modelo (`extras.armR`).
+- **Mãos 3D em 1ª pessoa** (antiga, substituída pelas luvas acima) (`client/public/models/mao.glb`): modelo do Tripo com textura PBR (pele, normal e
   metal/aspereza), reduzido de ~1,9 mi para ~15 mil triângulos e com **rig automático** (`tools/rig-hand.mjs`):
   detecta a mão direita, a orientação, os 4 dedos e o polegar, cria 15 ossos e os pesos de pele. Usa a mesma
   API das mãos procedurais (`setPose`), então as armas continuam fechando os dedos no cabo/gatilho. A mão

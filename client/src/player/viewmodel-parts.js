@@ -170,34 +170,123 @@ export function setGloveColor(hex) {
 // ---------- braço com IK de dois ossos ----------
 const ARM = { upper: 0.36, fore: 0.33 };
 const _d = new THREE.Vector3(), _dir = new THREE.Vector3(), _pp = new THREE.Vector3();
-const _e = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _y = new THREE.Vector3(0, 1, 0);
+const _e = new THREE.Vector3();
 
-function limb(rTop, rBottom, mat, seg = 7) {
-  const g = new THREE.CylinderGeometry(rTop, rBottom, 1, seg);
-  g.rotateX(Math.PI / 2);      // topo -> +Z
-  g.translate(0, 0, 0.5);      // ocupa z de 0 a 1
-  return new THREE.Mesh(g, mat);
+const WRIST_MAX = 0.8; // ~45°: dobra máxima do pulso antes de o cotovelo acompanhar
+const HOSE_WRIST = 0.5; // ~30°: dobra máxima do pulso no braço de mangueira (o resto vai para o cotovelo)
+const _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+// Braço LISO: um tubo só (sem emenda nem bolinha no cotovelo) que se dobra numa curva arredondada.
+// A linha central sai do ombro, faz uma curva suave no cotovelo e vai até o pulso; a espessura afina
+// do ombro para o pulso com um leve volume no antebraço. Os vértices são refeitos a cada quadro (é
+// pouca coisa: ~650 vértices por braço) com referencial "transportado" ao longo da curva (sem torcer).
+const ARM_RAD = 18, ARM_LEN = 40, ELBOW_R = 0.075;
+function armRadius(u, uE) { // u: 0 ombro → 1 pulso; uE: onde fica o cotovelo
+  if (u < uE) { const k = u / uE; return 0.0235 - 0.004 * k + 0.0012 * Math.sin(k * Math.PI); } // braço: afina até o cotovelo
+  const k = (u - uE) / (1 - uE);
+  return 0.0195 + 0.0022 * Math.sin(Math.min(1, k * 1.6) * Math.PI) * (1 - k) - 0.0035 * k; // antebraço: volume perto do cotovelo, afina no pulso
 }
-function place(mesh, from, to) {
-  _d.subVectors(to, from);
-  const len = Math.max(1e-4, _d.length());
-  mesh.position.copy(from);
-  mesh.quaternion.setFromUnitVectors(_z, _d.multiplyScalar(1 / len));
-  mesh.scale.set(1, 1, len);
-}
-
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3(), _bn = new THREE.Vector3(), _pt = new THREE.Vector3();
 export function buildArm() {
   const root = new THREE.Group();
-  // bracinhos de tubo da pílula (finos e escuros); manga e punho somem dentro da luva
-  const upper = limb(0.019, 0.019, MAT.tube, 12);
-  const fore = limb(0.018, 0.019, MAT.tube, 12);
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), MAT.tube);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.001, 0.001, 0.001, 3), MAT.tube); cuff.visible = false;
-  const sleeve = limb(0.001, 0.001, MAT.tube, 3); sleeve.visible = false;
-  add(root, upper, fore, elbow, cuff, sleeve);
+  const nV = (ARM_LEN + 1) * (ARM_RAD + 1);
+  const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), idx = [];
+  for (let i = 0; i < ARM_LEN; i++) for (let j = 0; j < ARM_RAD; j++) {
+    const a = i * (ARM_RAD + 1) + j, b = a + ARM_RAD + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, MAT.tube);
+  mesh.frustumCulled = false;
+  root.add(mesh);
+  const C = Array.from({ length: ARM_LEN + 1 }, () => new THREE.Vector3());
+  let hose = 0; // > 0: braço de mangueira (desenho animado), raio constante do ombro ao pulso
 
-  // S = ombro, W = punho (ambos no espaço do viewmodel), pole = para onde o cotovelo aponta
-  function solve(S, W, pole) {
+  // linha central: reta ombro→A, curva (Bézier quadrática A–cotovelo–B), reta B→pulso
+  function centerline(S, E, W) {
+    const l1 = S.distanceTo(E), l2 = E.distanceTo(W);
+    const r = Math.min(ELBOW_R, l1 * 0.45, l2 * 0.45);
+    _a.subVectors(S, E).normalize().multiplyScalar(r).add(E); // A: um pouco antes do cotovelo
+    _b.subVectors(W, E).normalize().multiplyScalar(r).add(E); // B: um pouco depois
+    const s1 = l1 - r, s2 = l2 - r, sb = r * 1.6, tot = s1 + sb + s2;
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const d = (i / ARM_LEN) * tot;
+      if (d <= s1) C[i].lerpVectors(S, _a, s1 > 0 ? d / s1 : 1);
+      else if (d <= s1 + sb) {
+        const k = (d - s1) / sb, m = 1 - k;
+        C[i].copy(_a).multiplyScalar(m * m).addScaledVector(E, 2 * m * k).addScaledVector(_b, k * k);
+      } else C[i].lerpVectors(_b, W, s2 > 0 ? (d - s1 - sb) / s2 : 1);
+    }
+    return (s1 + sb * 0.5) / tot; // posição (0..1) do cotovelo ao longo do braço
+  }
+  function deform(S, E, W, pole) { skin(centerline(S, E, W), pole); }
+  // Mangueira (braço de desenho): curva cúbica do ombro até DENTRO da luva, chegando na direção do
+  // antebraço da mão (back) — a luva sempre continua a linha do braço, sem "pulso quebrado"; o
+  // cotovelo do IK só diz para que lado o braço faz a barriga.
+  // Antes a mangueira saía da luva na direção da mão e fazia a curva logo depois do punho: quando a
+  // mão apontava para longe do ombro (guarda do martelo, escopeta, mão de apoio) aparecia um "pulso
+  // quebrado". Agora: um ANTEBRAÇO RETO sai do punho, no máximo HOSE_WRIST fora da linha da mão
+  // (o resto da dobra vai para o cotovelo), e a curva arredondada fica no cotovelo, longe da luva.
+  function hoseLine(S, E, W, back, pole) {
+    // direção do antebraço: a da mão, girada para o ombro só o que passar do limite do pulso
+    _d.subVectors(S, W).normalize();
+    _n.copy(back);
+    const ang = back.angleTo(_d);
+    if (ang > HOSE_WRIST) {
+      _q2.setFromUnitVectors(back, _d);
+      _n.applyQuaternion(_q3.identity().slerp(_q2, (ang - HOSE_WRIST) / ang));
+    }
+    const dist = S.distanceTo(W);
+    const fl = Math.min(0.2, dist * 0.5); // comprimento do antebraço reto
+    _e.copy(W).addScaledVector(_n, fl);   // cotovelo
+    // braço: cúbica ombro → cotovelo, chegando alinhada com o antebraço (cotovelo redondo) e com
+    // uma leve barriga para o lado do cotovelo do IK (pole)
+    const ue = _e.distanceTo(S);
+    _a.copy(S).lerp(_e, 0.35).addScaledVector(pole, 0.03);
+    _b.copy(_e).addScaledVector(_n, Math.min(0.09, ue * 0.45));
+    _t.copy(W).addScaledVector(back, -0.03); // ponta escondida dentro da luva
+    // distribui os anéis pelo comprimento (curva do braço + antebraço reto + pedacinho na luva)
+    const lA = ue * 1.15, lF = fl, lG = 0.03, tot = lA + lF + lG;
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const d = (i / ARM_LEN) * tot;
+      if (d <= lA) {
+        const u = d / lA, m = 1 - u;
+        C[i].copy(S).multiplyScalar(m * m * m).addScaledVector(_a, 3 * m * m * u).addScaledVector(_b, 3 * m * u * u).addScaledVector(_e, u * u * u);
+      } else if (d <= lA + lF) C[i].lerpVectors(_e, W, (d - lA) / lF);
+      else C[i].lerpVectors(W, _t, (d - lA - lF) / lG);
+    }
+  }
+  function skin(uE, pole) {
+    // referencial inicial: normal apontando para o lado do cotovelo (pole), depois transportado
+    _t.subVectors(C[1], C[0]).normalize();
+    _n.copy(pole).addScaledVector(_t, -pole.dot(_t));
+    if (_n.lengthSq() < 1e-6) _n.set(0, 1, 0).addScaledVector(_t, -_t.y);
+    _n.normalize();
+    let k = 0;
+    for (let i = 0; i <= ARM_LEN; i++) {
+      const prev = C[Math.max(0, i - 1)], next = C[Math.min(ARM_LEN, i + 1)];
+      _pt.subVectors(next, prev).normalize();
+      _n.addScaledVector(_pt, -_n.dot(_pt)).normalize(); // transporte paralelo (sem torção)
+      _bn.crossVectors(_pt, _n);
+      const rad = hose ? hose * (1.06 - 0.06 * i / ARM_LEN) : armRadius(i / ARM_LEN, uE), c = C[i];
+      for (let j = 0; j <= ARM_RAD; j++) {
+        const ang = (j / ARM_RAD) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+        const nx = _n.x * cs + _bn.x * sn, ny = _n.y * cs + _bn.y * sn, nz = _n.z * cs + _bn.z * sn;
+        nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
+        pos[k] = c.x + nx * rad; pos[k + 1] = c.y + ny * rad; pos[k + 2] = c.z + nz * rad;
+        k += 3;
+      }
+    }
+    geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
+  }
+
+  // S = ombro, W = punho (ambos no espaço do viewmodel), pole = para onde o cotovelo aponta.
+  // back (opcional) = direção "para trás" da mão (do pulso para o antebraço). O pulso de verdade
+  // dobra no máximo ~45°: se o cotovelo do IK deixasse um ângulo maior (pulso "quebrado"), ele gira
+  // até o antebraço seguir a linha da mão; o braço de cima absorve a diferença (fica quase fora da tela).
+  function solve(S, W, pole, back = null) {
     _dir.subVectors(W, S);
     const dist = _dir.length();
     _dir.multiplyScalar(1 / Math.max(dist, 1e-4));
@@ -209,20 +298,53 @@ export function buildArm() {
     if (_pp.lengthSq() < 1e-6) _pp.set(0, -1, 0);
     _pp.normalize();
     _e.copy(S).addScaledVector(_dir, x).addScaledVector(_pp, h);
-    place(upper, S, _e);
-    place(fore, _e, W);
-    elbow.position.copy(_e);
-    // manga da camisa cobrindo o ombro e punho enfaixado
-    _d.subVectors(_e, S).multiplyScalar(0.55).add(S);
-    place(sleeve, S, _d);
+    if (hose && back) { hoseLine(S, _e, W, back, _pp); skin(0.5, _pp); return; }
+    if (back) {
+      _d.subVectors(_e, W).normalize();
+      const ang = _d.angleTo(back);
+      if (ang > WRIST_MAX) {
+        _q2.setFromUnitVectors(_d, back);
+        const k = (ang - WRIST_MAX) / ang;
+        _d.applyQuaternion(_q3.identity().slerp(_q2, k));
+        _e.copy(W).addScaledVector(_d, b);
+      }
+    }
+    // o tubo entra um pouquinho na luva (não aparece fresta no pulso)
     _d.subVectors(W, _e).normalize();
-    cuff.position.copy(W).addScaledVector(_d, -0.03);
-    cuff.quaternion.setFromUnitVectors(_y, _d);
+    _bn.copy(W).addScaledVector(_d, 0.02);
+    deform(S, _e, _bn, _pp);
   }
-  return { root, solve };
+  return { root, solve, setHose(r) { hose = r || 0; } };
+}
+
+// Pistola de PEDERNEIRA (mão esquerda no corpo a corpo): cano longo de ferro, fuste e coronha de madeira
+// curvada com bico de latão e o fecho de pederneira do lado. Mesma convenção das armas: cano para -Z.
+// grip = pegada da mão ESQUERDA (espelhada da pistola da direita).
+export function buildFlintlock() {
+  const g = new THREE.Group();
+  add(g,
+    cylZ(0.0105, 0.0125, 0.27, MAT.iron, 0, 0, -0.125, 12),   // cano
+    cylZ(0.015, 0.015, 0.014, MAT.brass, 0, 0, -0.258, 12),   // boca de latão
+    cylZ(0.0145, 0.0145, 0.012, MAT.brass, 0, 0, -0.13, 12),  // abraçadeira
+    box(0.026, 0.024, 0.2, MAT.woodDark, 0, -0.016, -0.085),   // fuste sob o cano
+    box(0.006, 0.022, 0.055, MAT.iron, 0.015, 0.002, 0.025),   // fecho
+  );
+  const grip = box(0.028, 0.105, 0.036, MAT.woodDark, 0, -0.068, 0.07); grip.rotation.x = -0.42; g.add(grip); // coronha inclinada para trás
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), MAT.brass); cap.position.set(0, -0.116, 0.093); cap.scale.set(1, 0.8, 1.2); g.add(cap);
+  const cock = box(0.006, 0.03, 0.01, MAT.iron, 0.016, 0.022, 0.045); cock.rotation.x = -0.5; g.add(cock); // cão
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 14, Math.PI * 1.2), MAT.brass);
+  guard.rotation.set(0, Math.PI / 2, Math.PI * 0.9); guard.position.set(0, -0.032, 0.035); g.add(guard);
+  const flash = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc860, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  flash.rotation.x = -Math.PI / 2; flash.position.z = -0.35; flash.visible = false; g.add(flash);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  return { group: g, flash, grip: { p: [0, -0.075, 0.075], r: [0, 0, 1.55], c: 0.9, idx: 0.35, th: [-0.35, -0.2, 0.2] } };
 }
 
 // ---------- armas ----------
+// Mão de apoio das armas longas: palma para cima por BAIXO do guarda-mão, antebraço descendo para
+// trás em direção ao ombro (antes ia reto para a esquerda e o braço fazia um arco enorme na tela).
+// = mão de lado girada 50° em volta do cano e 25° na diagonal (dedos cruzando o guarda-mão).
+const GRIP_L_UNDER = [1.23, -0.6219, -2.1176];
 function muzzleFlash() {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({
@@ -316,7 +438,7 @@ SPECS.tabua_prego = () => {
   }
   add(g, box(0.092, 0.03, 0.03, MAT.tape, 0, 0, -0.12)); // remendo de fita
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.045], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -334,7 +456,7 @@ SPECS.cano = () => {
   const tee = cylY(0.032, 0.11, MAT.rust, 0, 0, -0.6); add(g, tee);       // conexão em T na ponta
   for (const yy of [-0.055, 0.055]) add(g, cylY(0.036, 0.016, MAT.iron, 0, yy, -0.6));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.07], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -347,7 +469,7 @@ SPECS.faca_manteiga = () => {
   add(g, cylZ(0.013, 0.016, 0.115, MAT.steel, 0, 0, 0.05, 8));
   add(g, box(0.03, 0.024, 0.02, MAT.steel, 0, 0, -0.006));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['stab', 'slashShort'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashShort', 'stab', 'slashShort'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.05], r: [-0.7854, 0, -1.5708], c: 0.9 },
   };
@@ -362,7 +484,7 @@ SPECS.bastao = () => {
   add(g, cylZ(0.034, 0.034, 0.012, MAT.black, 0, 0, 0.13, 9));
   add(g, cylZ(0.029, 0.029, 0.02, MAT.woodDark, 0, 0, -0.57, 9));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.04], r: [-0.7854, 0, -1.5708], c: 0.78 },
   };
@@ -377,7 +499,7 @@ SPECS.facao = () => {
   add(g, box(0.034, 0.012, 0.016, MAT.brass, 0, 0.012, -0.034));
   for (const z of [0.03, 0.08]) add(g, box(0.026, 0.008, 0.008, MAT.brass, 0, 0.0, z));
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'stab'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'slashC'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.035], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -400,13 +522,118 @@ SPECS.sabre = () => {
   for (let i = 0; i < 5; i++) add(g, new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0022, 6, 14), MAT.brass)).children.at(-1).position.set(0, 0, -0.012 + i * 0.024); // fio enrolado
   const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), MAT.brass); pommel.position.set(0, -0.002, 0.1); add(g, pommel);
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'stab'],
+    group: g, type: 'melee', muzzle: null, swing: ['slashA', 'slashB', 'slashC'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.035], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
 };
 
 // ----- armas de fogo -----
+// ----- tambor de revólver -----
+// Tambor modelado de verdade: 6 câmaras furadas, estrias entre elas, estrela extratora atrás,
+// vareta do extrator na frente e o braço (guindaste) que o faz sair para a ESQUERDA da arma.
+// Hierarquia (eixo do tambor = Z da arma, como o cano):
+//   crane (pivô do braço; rotation.z abre) → spin (centro do tambor; rotation.z gira as câmaras)
+//     → corpo + star (estrela; position.z empurra para trás) → cartuchos de cada câmara + vareta
+// Câmara k fica no ângulo 90° + k·60° (k = 0 em cima, embaixo do cão quando spin.rotation.z = 0).
+const RMAT = {
+  steel: metalMat(0x4a5058, 0.36, 0.78),
+  star: std(0x7d8389, 0.3, 0.85),
+  brass: std(0xc89a4e, 0.32, 0.85),
+  brassSpent: std(0x8a6732, 0.55, 0.7),
+  primer: std(0xd2b98a, 0.3, 0.8),
+  lead: std(0x7a7d80, 0.45, 0.45),
+  loader: std(0x1d1f22, 0.45, 0.4),
+};
+export const ROUND = { r: 0.0057, rim: 0.0068, rimT: 0.0013, len: 0.031, nose: 0.011 };
+// Cartucho .38: origem na face de trás do aro, corpo indo para -Z. Deflagrado = estojo vazio e escuro.
+export function buildRevolverRound(spent = false) {
+  const g = new THREE.Group(), { r, rim, rimT, len, nose } = ROUND, brass = spent ? RMAT.brassSpent : RMAT.brass;
+  add(g, cylZ(rim, rim, rimT, brass, 0, 0, -rimT / 2, 18));                 // aro
+  add(g, cylZ(r, r, len - rimT, brass, 0, 0, -rimT - (len - rimT) / 2, 18)); // estojo
+  const pr = cylZ(0.0021, 0.0021, 0.0006, spent ? RMAT.brassSpent : RMAT.primer, 0, 0, 0.0002, 12); add(g, pr); // espoleta
+  if (spent) { // boca aberta (estojo vazio) e marca do percussor
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(r * 0.82, 16), RMAT.loader); mouth.rotation.y = Math.PI; mouth.position.z = -len - 0.0002; add(g, mouth);
+    const dent = new THREE.Mesh(new THREE.CircleGeometry(0.0008, 8), RMAT.loader); dent.position.z = 0.0006; add(g, dent);
+  } else { // ponta de chumbo arredondada
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(r * 0.96, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), RMAT.lead);
+    tip.rotation.x = -Math.PI / 2; tip.scale.set(1, nose / r, 1); tip.position.z = -len; add(g, tip);
+  }
+  return g;
+}
+const CYL = { ring: 0.0205, hole: 0.0063 };
+const chamberAngle = (k) => Math.PI / 2 + k * Math.PI / 3;
+// Speedloader: disco preto com os 6 cartuchos presos pelo aro e o botão de girar atrás.
+// Origem no plano dos aros (= face de trás do tambor quando encaixado), cartuchos para -Z.
+export function buildSpeedloader() {
+  const g = new THREE.Group(), rounds = [];
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0285, 0.0275, 0.011, 24), RMAT.loader);
+  body.rotation.x = Math.PI / 2; body.position.z = 0.0058; g.add(body);
+  for (let k = 0; k < 6; k++) { // aros encaixados nos recortes do disco
+    const a = chamberAngle(k), rd = buildRevolverRound(false);
+    rd.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, 0); g.add(rd); rounds.push(rd);
+  }
+  add(g, cylZ(0.0085, 0.0085, 0.012, RMAT.star, 0, 0, 0.017, 14)); // botão
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(g, box(0.0016, 0.0016, 0.011, RMAT.loader, Math.cos(a) * 0.0086, Math.sin(a) * 0.0086, 0.017)); } // serrilha
+  return { group: g, rounds };
+}
+// center = centro do tambor (espaço da arma); pivot = deslocamento do eixo do braço em relação ao centro.
+function buildCylinder(parent, { center, R, L, pivot = [0.004, -0.038], open = 1.45 }) {
+  const crane = new THREE.Group(), spin = new THREE.Group(), star = new THREE.Group();
+  crane.position.set(center[0] + pivot[0], center[1] + pivot[1], center[2]);
+  spin.position.set(-pivot[0], -pivot[1], 0);
+  crane.add(spin); spin.add(star); parent.add(crane);
+  // contorno externo com 6 estrias côncavas entre as câmaras
+  const N = 192, fr = 0.0056, fd = R + 0.0016, shape = new THREE.Shape();
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * Math.PI * 2;
+    let r = R;
+    for (let k = 0; k < 6; k++) {
+      let da = a - (chamberAngle(k) + Math.PI / 6); da = Math.atan2(Math.sin(da), Math.cos(da));
+      const s = fd * Math.sin(da), disc = fr * fr - s * s;
+      if (disc > 0 && Math.cos(da) > 0) r = Math.min(r, fd * Math.cos(da) - Math.sqrt(disc));
+    }
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+  }
+  for (let k = 0; k < 6; k++) { const a = chamberAngle(k), h = new THREE.Path(); h.absarc(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, CYL.hole, 0, Math.PI * 2, true); shape.holes.push(h); }
+  const ch = new THREE.Path(); ch.absarc(0, 0, 0.0042, 0, Math.PI * 2, true); shape.holes.push(ch);
+  const bev = 0.0012, geo = new THREE.ExtrudeGeometry(shape, { depth: L - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 20 });
+  geo.translate(0, 0, -L / 2 + bev);
+  spin.add(new THREE.Mesh(geo, RMAT.steel));
+  // anel do batente (traço que o cão risca) + fundo escuro das câmaras (não dá para ver através)
+  const groove = new THREE.Mesh(new THREE.TorusGeometry(R - 0.0004, 0.0007, 6, 48), RMAT.loader); groove.position.z = L * 0.18; spin.add(groove);
+  for (let k = 0; k < 6; k++) {
+    const a = chamberAngle(k), cap = new THREE.Mesh(new THREE.CircleGeometry(CYL.hole, 16), RMAT.loader);
+    cap.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, -L / 2 + 0.006); cap.rotation.y = Math.PI; spin.add(cap);
+    const cap2 = cap.clone(); cap2.rotation.y = 0; cap2.position.z = -L / 2 + 0.0062; spin.add(cap2);
+  }
+  // estrela extratora (fica rente à face de trás; o extrator empurra ela e os estojos para trás)
+  const ss = new THREE.Shape(); ss.absarc(0, 0, CYL.ring + 0.0015, 0, Math.PI * 2, false);
+  for (let k = 0; k < 6; k++) { const a = chamberAngle(k), h = new THREE.Path(); h.absarc(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, ROUND.r + 0.0003, 0, Math.PI * 2, true); ss.holes.push(h); }
+  const sg = new THREE.ExtrudeGeometry(ss, { depth: 0.0018, bevelEnabled: false, curveSegments: 16 }); sg.translate(0, 0, L / 2 - 0.0014);
+  star.add(new THREE.Mesh(sg, RMAT.star));
+  add(star, cylZ(0.0042, 0.0042, L + 0.004, RMAT.star, 0, 0, 0, 12));                 // eixo do extrator
+  const rodLen = 0.05;
+  add(star, cylZ(0.0031, 0.0031, rodLen, RMAT.steel, 0, 0, -L / 2 - rodLen / 2, 12)); // vareta
+  add(star, cylZ(0.0046, 0.0046, 0.009, RMAT.star, 0, 0, -L / 2 - rodLen + 0.004, 14)); // cabeça serrilhada
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(star, box(0.0012, 0.0012, 0.008, RMAT.loader, Math.cos(a) * 0.0046, Math.sin(a) * 0.0046, -L / 2 - rodLen + 0.004)); }
+  // braço do guindaste: do eixo do tambor até o pivô, à frente da face dianteira
+  const armLen = Math.hypot(pivot[0], pivot[1]), arm = box(0.009, armLen + 0.008, 0.005, RMAT.steel, -pivot[0] / 2, -pivot[1] / 2, -L / 2 - 0.0035);
+  arm.rotation.z = Math.atan2(pivot[0], -pivot[1]); crane.add(arm);
+  add(crane, cylZ(0.0058, 0.0058, 0.008, RMAT.steel, -pivot[0], -pivot[1], -L / 2 - 0.004, 16)); // bucha em volta da vareta
+  add(crane, cylZ(0.0042, 0.0042, L * 0.9, RMAT.steel, 0, 0, 0, 12));                 // pino do pivô
+  // cartuchos: um vivo e um deflagrado por câmara (só um aparece, conforme o estado)
+  const chambers = [];
+  for (let k = 0; k < 6; k++) {
+    const a = chamberAngle(k), live = buildRevolverRound(false), spent = buildRevolverRound(true);
+    for (const m of [live, spent]) { m.position.set(Math.cos(a) * CYL.ring, Math.sin(a) * CYL.ring, L / 2 + ROUND.rimT); star.add(m); }
+    spent.visible = false;
+    chambers.push({ live, spent, angle: a });
+  }
+  return { crane, spin, star, chambers, open, L, R };
+}
+
 const proceduralRevolver = () => {
   const g = new THREE.Group();
   const frame = profile([
@@ -417,20 +644,14 @@ const proceduralRevolver = () => {
   add(g, frame);
   // placas de madeira da empunhadura
   add(g, profile([[-0.07, -0.015], [-0.11, -0.04], [-0.12, -0.05], [-0.112, -0.135], [-0.058, -0.135], [-0.045, -0.07]], 0.036, MAT.wood));
-  const drum = cylZ(0.034, 0.034, 0.06, MAT.iron, 0, 0.032, -0.02, 6);
-  for (let i = 0; i < 6; i++) { // estrias do tambor
-    const a = i / 6 * Math.PI * 2 + Math.PI / 6, fl = box(0.008, 0.008, 0.05, MAT.black, Math.cos(a) * 0.031, Math.sin(a) * 0.031, 0);
-    fl.rotation.z = a; drum.add(fl);
-  }
-  add(g, drum);
-  add(g, cylZ(0.005, 0.005, 0.13, MAT.steel, 0, 0.018, -0.12, 8)); // vareta do extrator
+  const cyl = buildCylinder(g, { center: [0, 0.03, -0.02], R: 0.033, L: 0.052, pivot: [0.004, -0.036] });
   trigger(g, 0.0, -0.045);
   add(g, cylZ(0.015, 0.015, 0.2, MAT.blued, 0, 0.046, -0.15, 8));
   add(g, box(0.014, 0.012, 0.2, MAT.black, 0, 0.066, -0.15));
   add(g, box(0.008, 0.014, 0.01, MAT.black, 0, 0.075, -0.235)); // massa de mira
   add(g, box(0.014, 0.014, 0.02, MAT.black, 0, 0.073, 0.052));  // alça
-  const hammer = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.075, 0.07); hammer.rotation.x = -0.5;
-  add(g, hammer);
+  const hammer = new THREE.Group(); hammer.position.set(0, 0.06, 0.065); g.add(hammer);
+  const hb = box(0.012, 0.03, 0.02, MAT.iron, 0, 0.015, 0.005); hb.rotation.x = -0.5; hammer.add(hb);
   const rdY = redDot(g, 0.074, 0.005);
   const muzzle = new THREE.Vector3(0, 0.046, -0.255);
   return {
@@ -439,22 +660,53 @@ const proceduralRevolver = () => {
     gripR: { p: [0, -0.08, 0.085], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.085], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, -0.02],
-    parts: { drum },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
 
-// Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é uma malha separada que
-// gira e sai para o lado na recarga; o pivô (eixo do tambor) vem nos extras do GLB.
+// Cão do revólver: no GLB ele faz parte da malha do corpo. Separa os triângulos da região do cão
+// (caixa no espaço da arma) numa malha própria que gira num pino; o corpo fica com o resto. As
+// geometrias novas reaproveitam os mesmos atributos (só o índice muda) e ficam em cache.
+const HAMMER = { box: [-0.012, 0.012, -0.016, 0.015, 0.05, 0.09], pivot: [0, -0.022, 0.044] };
+const hammerCache = new WeakMap();
+function splitHammer(corpo) {
+  const src = corpo.geometry;
+  let c = hammerCache.get(src);
+  if (!c) {
+    corpo.updateMatrix();
+    const pos = src.attributes.position, idx = src.index.array, v = new THREE.Vector3(), b = HAMMER.box;
+    const inBox = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(corpo.matrix);
+      inBox[i] = v.x > b[0] && v.x < b[1] && v.y > b[2] && v.y < b[3] && v.z > b[4] && v.z < b[5] ? 1 : 0;
+    }
+    const ham = [], rest = [];
+    for (let t = 0; t < idx.length; t += 3) (inBox[idx[t]] && inBox[idx[t + 1]] && inBox[idx[t + 2]] ? ham : rest).push(idx[t], idx[t + 1], idx[t + 2]);
+    const mk = (list) => { const g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(list); g.boundingSphere = src.boundingSphere; g.boundingBox = src.boundingBox; return g; };
+    c = { ham: mk(ham), rest: mk(rest), n: ham.length / 3 };
+    hammerCache.set(src, c);
+  }
+  if (!c.n) return null;
+  corpo.geometry = c.rest;
+  const pivot = new THREE.Group(); pivot.position.fromArray(HAMMER.pivot);
+  const mesh = new THREE.Mesh(c.ham, corpo.material);
+  mesh.position.copy(corpo.position).sub(pivot.position); mesh.quaternion.copy(corpo.quaternion); mesh.scale.copy(corpo.scale);
+  pivot.add(mesh); corpo.parent.add(pivot);
+  return pivot; // rotation.x: 0 = engatilhado (como no modelo), negativo = caído para a frente
+}
+
+// Revólver com o modelo 3D importado (Tripo, texturas PBR). O tambor é o modelado acima
+// (buildCylinder): abre para a esquerda no braço, gira e ejeta os estojos.
 SPECS.revolver = () => {
   const m = gunModel('revolver');
   if (!m) return proceduralRevolver();
-  const g = new THREE.Group(), drum = new THREE.Group();
+  const g = new THREE.Group();
   g.add(m.group);
-  const node = m.parts.tambor;
-  if (node) {
-    const pv = new THREE.Vector3().fromArray(node.userData.pivot || [0, 0, 0]);
-    node.parent.add(drum); drum.position.copy(pv); drum.add(node); node.position.sub(pv);
-  }
+  // o tambor do GLB era um bloco deformado (câmaras rasas, enfeites saindo pelos lados): fica
+  // escondido e no lugar entra o tambor modelado, encaixado na janela da armação
+  if (m.parts.tambor) m.parts.tambor.visible = false;
+  const cyl = buildCylinder(g, { center: [-0.0006, -0.016, 0.0106], R: 0.0335, L: 0.041 });
+  const hammer = m.parts.corpo ? splitHammer(m.parts.corpo) : null;
   const rdY = redDot(g, 0.028, -0.005); // sobre a ponte do armação, logo à frente do cão
   const muzzle = new THREE.Vector3(0, 0.046, -0.215);
   return {
@@ -463,7 +715,7 @@ SPECS.revolver = () => {
     gripR: { p: [0, -0.08, 0.09], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.115, 0.09], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.02, 0.0],
-    parts: { drum },
+    parts: { crane: cyl.crane, cyl, hammer },
   };
 };
 
@@ -498,6 +750,7 @@ const proceduralPistola = () => {
     gripR: { p: [0, -0.065, 0.065], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.108, 0.065], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
     magPoint: [0, -0.1, -0.045],
+    slideGrab: [0, 0.04, 0.075],
     parts: { slide, mag },
   };
 };
@@ -515,9 +768,9 @@ SPECS.pistola = () => {
   if (node) { node.parent.add(slide); slide.add(node); }
   const rdY = redDot(slide, 0.056, 0.012);
   trigger(g, 0.02, -0.035);
-  const mag = new THREE.Group(); // carregador escondido dentro do punho (aparece na recarga)
-  add(mag, box(0.026, 0.1, 0.045, MAT.iron, 0, -0.06, 0.06));
-  add(mag, box(0.03, 0.012, 0.05, MAT.black, 0, -0.112, 0.06));
+  const mag = new THREE.Group(); // carregador: só aparece na recarga (parado, ficava saindo pelo punho)
+  add(mag, box(0.022, 0.1, 0.04, MAT.iron, 0, -0.06, 0.05));
+  add(mag, box(0.026, 0.012, 0.044, MAT.black, 0, -0.112, 0.05));
   g.add(mag);
   const muzzle = new THREE.Vector3(0, 0.03, -0.25);
   return {
@@ -526,12 +779,13 @@ SPECS.pistola = () => {
     hold: { p: [0.15, -0.1, -0.44], r: [0.08, 0.05, 0] },
     gripR: { p: [0, -0.06, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
     gripL: { p: [0, -0.1, 0.075], r: [0, 0, 1.55], c: 0.85, th: [-0.2, 0.0, 0.2] },
-    magPoint: [0, -0.1, 0.06],
+    magPoint: [0, -0.1, 0.05], magHidden: true,
+    slideGrab: [0, 0.035, 0.1], // onde a mão esquerda pega o ferrolho para engatilhar
     parts: { slide, mag },
   };
 };
 
-SPECS.escopeta = () => {
+const proceduralEscopeta = () => {
   const g = new THREE.Group();
   add(g, box(0.048, 0.08, 0.22, MAT.black, 0, 0.012, -0.03));                  // caixa da culatra
   add(g, box(0.052, 0.012, 0.1, MAT.iron, 0, 0.056, -0.04));
@@ -544,8 +798,9 @@ SPECS.escopeta = () => {
   add(pump, box(0.058, 0.05, 0.2, MAT.wood, 0, 0.0, -0.3));
   for (let i = 0; i < 6; i++) add(pump, box(0.06, 0.054, 0.006, MAT.woodDark, 0, 0.0, -0.22 - i * 0.03));
   g.add(pump);
-  add(g, profile([[0.0, 0.05], [-0.1, 0.05], [-0.22, 0.042], [-0.26, -0.06], [-0.2, -0.06], [-0.14, -0.03],
-    [-0.1, -0.12], [-0.045, -0.12], [-0.03, -0.03], [0.02, -0.03]], 0.05, MAT.wood));
+  // coronha e punho separados: o punho é fino para os dedos fecharem em volta sem atravessar
+  add(g, profile([[0.0, 0.05], [-0.1, 0.05], [-0.22, 0.042], [-0.26, -0.06], [-0.2, -0.06], [-0.14, -0.03], [0.02, -0.03]], 0.05, MAT.wood));
+  add(g, profile([[-0.03, -0.02], [-0.13, -0.02], [-0.1, -0.12], [-0.05, -0.12]], 0.026, MAT.wood));
   for (let i = 0; i < 4; i++) { // cartuchos presos na coronha
     const sh = cylY(0.0095, 0.045, MAT.red2, 0.03, -0.015, 0.1 + i * 0.024); add(g, sh);
     add(g, cylY(0.0098, 0.012, MAT.brass, 0.03, -0.042, 0.1 + i * 0.024));
@@ -558,8 +813,31 @@ SPECS.escopeta = () => {
     eject: new THREE.Vector3(0.026, 0.03, -0.02),
     hold: { p: [0.15, -0.12, -0.46], r: [0.03, 0.09, 0] },
     gripR: { p: [0, -0.075, 0.07], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.005, -0.3], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.005, -0.3], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0.0, -0.045, -0.06],
+    parts: { pump },
+  };
+};
+
+// Escopeta com o modelo 3D importado (Tripo, texturas PBR). A bomba de madeira é uma malha separada
+// que desliza no tubo ao bombear (parts.pump). Procedural enquanto o GLB não carrega.
+SPECS.escopeta = () => {
+  const m = gunModel('escopeta');
+  if (!m) return proceduralEscopeta();
+  const g = new THREE.Group(), pump = new THREE.Group();
+  g.add(m.group);
+  const node = m.parts.bomba;
+  if (node) { node.parent.add(pump); pump.add(node); }
+  const rdY = redDot(g, 0.064, -0.09);
+  const muzzle = new THREE.Vector3(0, 0.04, -0.65);
+  return {
+    group: g, type: 'long', reload: 'shotgun', muzzle, sightY: rdY, adsDist: 0.2, adsFov: 62, flash: 1.6,
+    eject: new THREE.Vector3(0.028, 0.045, -0.06),
+    hold: { p: [0.135, -0.135, -0.3], r: [0.04, 0.07, 0] }, // coronha junto ao ombro (fora da tela), punho perto do corpo
+    // coronha reta: a mão fecha em volta do pescoço inclinado (gira para acompanhar a inclinação)
+    gripR: { p: [0, -0.014, 0.06], r: [-0.75, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
+    gripL: { p: [0, 0.016, -0.31], r: GRIP_L_UNDER, c: 0.85, th: [0.3, -0.3, 0.2] },
+    magPoint: [0.0, -0.01, -0.12],
     parts: { pump },
   };
 };
@@ -579,7 +857,7 @@ SPECS.rifle = () => {
   add(g, box(0.008, 0.03, 0.008, MAT.black, 0, 0.066, -0.82));                  // massa
   add(g, box(0.02, 0.016, 0.014, MAT.black, 0, 0.082, 0.07));                   // alça
   add(g, profile([[0.0, 0.05], [-0.1, 0.05], [-0.22, 0.04], [-0.25, -0.05], [-0.2, -0.055], [-0.14, -0.03], [-0.08, -0.04]], 0.045, MAT.woodDark));
-  add(g, profile([[-0.03, -0.01], [-0.085, -0.01], [-0.115, -0.125], [-0.06, -0.125]], 0.034, MAT.woodDark)); // punho
+  add(g, profile([[-0.03, -0.01], [-0.085, -0.01], [-0.115, -0.125], [-0.06, -0.125]], 0.024, MAT.woodDark)); // punho (fino: a mão fecha em volta)
   const mag = new THREE.Group();
   const mb = box(0.034, 0.15, 0.06, MAT.iron, 0, -0.1, 0);
   mb.rotation.x = 0.18;
@@ -592,9 +870,10 @@ SPECS.rifle = () => {
   return {
     group: g, type: 'long', reload: 'mag', muzzle, sightY: rdY, adsDist: 0.1, adsFov: 58, flash: 1.3,
     eject: new THREE.Vector3(0.03, 0.045, -0.06),
-    hold: { p: [0.15, -0.12, -0.46], r: [0.03, 0.09, 0] },
+    hold: { p: [0.14, -0.14, -0.33], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.002, -0.34], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    // mão de apoio no começo do guarda-mão (mais à frente o braço esticava até o meio da tela)
+    gripL: { p: [0, -0.002, -0.23], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.1, -0.12],
     parts: { mag, bolt },
   };
@@ -640,7 +919,7 @@ SPECS.minigun = () => {
     eject: new THREE.Vector3(0.06, 0.03, -0.08),
     hold: { p: [0.2, -0.19, -0.62], r: [0.02, 0.05, 0] },
     gripR: { p: [0, -0.08, 0.06], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.06, -0.24], r: [0, -1.5708, 3.1416], c: 0.85, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.06, -0.24], r: GRIP_L_UNDER, c: 0.85, th: [0.3, -0.3, 0.2] },
     magPoint: [-0.115, -0.03, -0.06],
     parts: { spin },
   };
@@ -658,9 +937,9 @@ SPECS.rifle_precisao = () => {
     group: g, type: 'long', reload: 'mag', muzzle, sightY: info.sightY || 0.163, adsDist: 0.4, adsFov: 18, scope: true, flash: 1.5,
     eject: new THREE.Vector3(0.04, 0.12, 0.0),
     boltAction: true,
-    hold: { p: [0.16, -0.19, -0.47], r: [0.03, 0.07, 0] },
+    hold: { p: [0.15, -0.18, -0.38], r: [0.04, 0.06, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.03, -0.34], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.03, -0.34], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.05, -0.06],
     parts: { mag, bolt },
   };
@@ -697,9 +976,9 @@ const proceduralSniper = () => {
     group: g, type: 'long', reload: 'mag', muzzle, sightY: 0.098, adsDist: 0.42, adsFov: 18, scope: true, flash: 1.5,
     eject: new THREE.Vector3(0.035, 0.04, -0.03),
     boltAction: true,
-    hold: { p: [0.15, -0.13, -0.46], r: [0.03, 0.09, 0] },
+    hold: { p: [0.14, -0.14, -0.37], r: [0.04, 0.07, 0] }, // coronha junto ao ombro
     gripR: { p: [0, -0.07, 0.075], r: [0, 0, -1.55], c: 0.9, idx: 0.3, th: [-0.35, -0.2, 0.2] },
-    gripL: { p: [0, -0.002, -0.42], r: [0, -1.5708, 3.1416], c: 0.8, th: [0.3, -0.3, 0.2] },
+    gripL: { p: [0, -0.002, -0.42], r: GRIP_L_UNDER, c: 0.8, th: [0.3, -0.3, 0.2] },
     magPoint: [0, -0.08, -0.06],
     parts: { mag, bolt },
   };
@@ -714,7 +993,7 @@ SPECS.martelo = () => {
   // martelo se segura com o cabo quase perpendicular ao antebraço (inclinação de 20°, pulso reto)
   // e mais perto da cabeça; dedos com dobra por junta para contornar o cabo sem atravessá-lo
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead'],
+    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead', 'overhead'],
     hold: { p: [0.2, -0.215, -0.49], r: [1.2516, 1.2985, 1.2645] },
     gripR: { p: [0, 0, -0.06], r: [-1.2217, 0, -1.5708], c: 0.95, jm: [0.45, 1.1, 0.3], th: [0.2, -0.6, 0], nudge: [0.003, 0.006, 0] },
   };
@@ -732,7 +1011,7 @@ const proceduralMartelo = () => {
   }
   add(h, box(0.003, 0.03, 0.02, MAT.black, 0, -0.07, -0.3));           // fenda da unha
   return {
-    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead'],
+    group: g, type: 'melee', muzzle: null, swing: ['overhead', 'overhead', 'overhead'],
     hold: { p: [0.17, -0.14, -0.5], r: [0.9788, 0.5196, 0.5617] },
     gripR: { p: [0, 0, 0.04], r: [-0.7854, 0, -1.5708], c: 0.95 },
   };
@@ -835,10 +1114,31 @@ export function buildMedkit() {
   g.add(box(0.05, 0.012, 0.05, MAT.iron, 0, 0.056, 0));
   return g;
 }
+// Cartucho de escopeta calibre 12 (~7 cm × 1,9 cm): tubo plástico com frisos, ponta fechada em
+// estrela (-Z, entra primeiro no tubo), base de latão com aro e espoleta (+Z). Materiais em cache.
+const SHELL_MATS = new Map();
+function shellMats(color) {
+  if (!SHELL_MATS.has(color)) {
+    const c = new THREE.Color(color);
+    SHELL_MATS.set(color, {
+      hull: std(color, 0.55, 0, { emissive: c.clone().multiplyScalar(0.06) }),
+      crimp: std(c.clone().multiplyScalar(0.62).getHex(), 0.7),
+      rib: std(c.clone().multiplyScalar(0.8).getHex(), 0.6),
+      head: std(0xc9a25a, 0.32, 0.85), primer: std(0x9a9da2, 0.3, 0.9),
+    });
+  }
+  return SHELL_MATS.get(color);
+}
 export function buildShell(color = 0xb03a2e) {
-  const g = new THREE.Group();
-  const body = cylZ(0.0095, 0.0095, 0.045, std(color, 0.7), 0, 0, 0, 8);
-  g.add(body, cylZ(0.0098, 0.0098, 0.014, MAT.brass, 0, 0, 0.026, 8));
+  const g = new THREE.Group(), m = shellMats(color), R = 0.0093;
+  g.add(cylZ(R, R, 0.05, m.hull, 0, 0, -0.008, 16));                       // tubo plástico
+  for (const z of [-0.026, -0.016, -0.006, 0.004]) g.add(cylZ(R + 0.0004, R + 0.0004, 0.0018, m.rib, 0, 0, z, 16)); // frisos
+  g.add(cylZ(R * 0.72, R, 0.005, m.crimp, 0, 0, -0.0355, 16));             // ponta dobrada
+  const star = new THREE.Mesh(new THREE.CircleGeometry(R * 0.72, 6), m.crimp); // fechamento em estrela (6 dobras)
+  star.rotation.y = Math.PI; star.position.z = -0.0381; g.add(star);
+  g.add(cylZ(R + 0.0003, R + 0.0003, 0.016, m.head, 0, 0, 0.025, 16));     // base de latão
+  g.add(cylZ(R + 0.0014, R + 0.0014, 0.0024, m.head, 0, 0, 0.0342, 16));   // aro
+  g.add(cylZ(0.0027, 0.0027, 0.0012, m.primer, 0, 0, 0.036, 12));          // espoleta
   return g;
 }
 export function buildCartridgeCase() {

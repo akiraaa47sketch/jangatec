@@ -1,20 +1,20 @@
 // Multiplayer dos inimigos: o HOST simula todos (IA, golpes, tiros) e manda "fotos" 10x por segundo;
 // os outros jogadores desenham RÉPLICAS (posição, pose do golpe, aviso "!", estrelinhas, balsa).
 //   • Acerto de um cliente numa réplica → 'ehit' para o host (que aplica dano, alerta o grupo).
-//   • Empurrão/atordoamento/choque de lâminas causados pelo cliente → 'emod' (o host aplica).
+//   • Empurrão/atordoamento causados pelo cliente → 'emod' (o host aplica).
 //   • Golpe/tiro do inimigo num aliado → 'pdmg' para ELE (que bloqueia/apara/esquiva do lado dele).
 //   • Morte → 'edie' para todos; o loot vai só para quem matou.
 //   • Tiros (traçante + som) dos jogadores e dos inimigos, e granadas de morteiro → 'fx' para todos.
 //   • Criaturas dos eventos do mar são simuladas em todos (mesma semente); o dano vai por 'chit'.
 // Se o host sair, o novo host "adota" as réplicas e continua a simulação.
 import * as THREE from '../three.js';
-import { lerpAngle } from '../core/util.js';
+import { lerpAngle, clamp } from '../core/util.js';
 import { animateEnemy } from './evilpills.js';
 import { ghostify } from './enemies.js';
 import { sfx } from '../core/sfx.js';
 
-const MS = ['idle', 'windup', 'strike', 'recover', 'guard', 'stagger', 'clashed', 'evade'];
-const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw'];
+const MS = ['idle', 'windup', 'strike', 'recover', 'guard', 'stagger', 'hitstun', 'evade', 'rebound'];
+const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw', 'swim', 'reload', 'hammer', 'jump', 'spin', 'charge', 'heavyStrike', 'lunge'];
 const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
 const SEND_EVERY = 0.1, RANGE = 140;
 
@@ -90,7 +90,7 @@ export class EnemyNet {
       e.mesh.position.copy(p); e.mesh.rotation.set(0, e.yaw, 0);
       animateEnemy(e.mesh, e.netSpd || 0, dt, e.netPose || 'walk', e.netProg || 0);
     }
-    // aviso do golpe ("!"), luva brilhando e estrelinhas de atordoado — iguais aos do host
+    // aviso do golpe (! / !! / ⚠), luva acendendo e estrelinhas de aberto — iguais aos do host
     const M = G.melee, ms = e.m || {};
     if (e.def.spinUp) E.spinGun(e, dt, e.spinFlag || e.fireFlag);
     if (M) {
@@ -137,12 +137,12 @@ export class EnemyNet {
         if (Number.isFinite(m.n) && m.n > 0) E.damage(e, Math.min(400, m.n), m.from || 'remote');
         break;
       }
-      case 'emod': { // host: empurrão / atordoado / choque de lâminas causado por um aliado
+      case 'emod': { // host: empurrão / atordoado / aberto causado por um aliado
         if (!E.auth) return;
         const e = E.byId(m.id); if (!e || e.state === 'dead' || e.creature) return;
-        if (Array.isArray(m.kn)) e.knock = { x: +m.kn[0] || 0, z: +m.kn[1] || 0 };
+        if (Array.isArray(m.kn)) { e.knock = { x: clamp(+m.kn[0] || 0, -16, 16), z: clamp(+m.kn[1] || 0, -16, 16) }; e.pushedBy = m.from || 'remote'; e.pushedAt = performance.now(); }
         if (Number.isFinite(m.st)) G.melee.staggerEnemy(e, Math.min(2.5, m.st));
-        if (Array.isArray(m.cl)) G.melee.clashEnemy(e, +m.cl[0] || 0, +m.cl[1] || 0);
+        if (Number.isFinite(m.hs)) G.melee.hitstunEnemy(e, Math.min(1.5, m.hs));
         break;
       }
       case 'edie': {
@@ -150,7 +150,7 @@ export class EnemyNet {
         if (e && !E.auth && e.state !== 'dead') {
           e.state = 'dead'; e.timer = 5; e.deathT = 0; e.deathSide = m.side || 1;
           sfx.enemyDown(e.body.pos);
-          if (G.melee) { G.melee.setTell(e, null); G.melee.updateStars(e, 0, false); }
+          if (G.melee) G.melee.clearMarks(e);
           if (m.to !== me) G.hud.msg(`${e.def.nome} derrotado`);
         }
         G.world.collected.add(m.id);
@@ -166,7 +166,7 @@ export class EnemyNet {
         const att = E.byId(m.eid) || { body: { pos: new THREE.Vector3(+m.ex || 0, G.player.body.pos.y, +m.ez || 0) }, def: { nome: src }, yaw: 0, m: {} };
         if (m.k === 'kick') G.melee.incomingKick(att, dmg);
         else if (m.k === 'melee') G.melee.incoming(dmg, src, att, !!m.h, !!m.u);
-        else G.survival.damage(dmg, src);
+        else G.survival.damage(dmg, src, m.k === 'shot' ? 'bala' : null);
         break;
       }
       case 'chit': { // dano numa criatura do mar (todos aplicam)
@@ -185,6 +185,7 @@ export class EnemyNet {
       const o = V(m.o); if (!o) return;
       const ends = m.k === 'eshot' ? [V(m.e)] : (Array.isArray(m.e) ? m.e.slice(0, 10).map(V) : []);
       for (const end of ends) if (end) G.combat.tracer(o.clone(), end, m.k === 'eshot' ? 0xffb060 : 0xfff2a0);
+      if (m.k === 'pshot' && m.from && G.net.remoteMuzzle) G.net.remoteMuzzle(m.from); // clarão na arma do aliado
       sfx.gun(o, typeof m.g === 'string' ? m.g : typeof m.s === 'string' ? m.s : 'pistol');
     } else if (m.k === 'skill') { // habilidade de chefe (o host decidiu; aqui roda o efeito)
       if (G.bossSkills && Array.isArray(m.o) && Array.isArray(m.tg)) G.bossSkills.start(m);

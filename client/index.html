@@ -23,11 +23,12 @@
     <div class="bleed"><i id="bleedFill"></i></div>
   </div>
   <div id="crosshair"></div>
+  <div id="hitmark"></div>
   <div id="voiceHud"></div>
   <div id="cannonReticle" hidden><i></i></div>
-  <div id="objective"></div>
-  <div id="bossBar" hidden><b id="bossName"></b><i><s id="bossFill"></s></i></div>
-  <div id="vitals">
+  <div id="objective" data-hud="objective" data-hudlabel="Objetivo"></div>
+  <div id="bossBar" hidden data-hud="boss" data-hudlabel="Vida do chefe"><b id="bossName"></b><i><s id="bossFill"></s></i></div>
+  <div id="vitals" data-hud="vitals" data-hudlabel="Vida e estamina">
     <div id="lifeRing">
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <circle cx="32" cy="32" r="27" class="ring-track"/>
@@ -40,14 +41,14 @@
     <div id="buffs"></div>
     <span id="lockTag" hidden>Travado</span>
   </div>
-  <div id="weapon"></div>
-  <div id="prompt"></div>
-  <div id="invBar">
+  <div id="weapon" data-hud="weapon" data-hudlabel="Arma e munição"></div>
+  <div id="prompt" data-hud="prompt" data-hudlabel="Aviso de interação"></div>
+  <div id="invBar" data-hud="invBar" data-hudlabel="Barra rápida">
     <div id="inv"></div>
     <div id="hotbar"></div>
   </div>
-  <div id="msgs"></div>
-  <div id="eventBox" hidden>
+  <div id="msgs" data-hud="msgs" data-hudlabel="Mensagens"></div>
+  <div id="eventBox" hidden data-hud="event" data-hudlabel="Alerta de evento">
     <span id="eventArrow">▲</span>
     <div><b id="eventTitle"></b><p id="eventText"></p>
       <div id="eventMeter"><label id="eventMeterLabel"></label><i><b id="eventMeterFill"></b></i></div></div>
@@ -87,7 +88,7 @@
 </div>
 
 <div id="gfxPanel" hidden>
-  <header><h2>Gráficos</h2><span><button id="keysOpen" type="button" class="gfx-btn">⌨ Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
+  <header><h2>Gráficos</h2><span><button id="hudEditOpen" type="button" class="gfx-btn">✋ HUD</button> <button id="keysOpen" type="button" class="gfx-btn">⌨ Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
   <label class="slider">Volume dos efeitos <input id="sfxVolGame" type="range" min="0" max="150" step="5"></label>
   <h3 class="gfx-sec">Câmera</h3>
   <label class="slider">FOV 1ª pessoa <span id="g_fov1pV"></span><input id="g_fov1p" type="range" min="60" max="110" step="1"></label>
@@ -108,6 +109,11 @@
   <label class="check"><input id="gBloom" type="checkbox"> Brilho (bloom)</label>
   <label class="check"><input id="gGrade" type="checkbox"> Gradação de cor + vinheta</label>
   <label class="check"><input id="gFps" type="checkbox"> Mostrar FPS <kbd>F3</kbd></label>
+  <label class="check"><input id="gAutoRes" type="checkbox"> Resolução automática (baixa a escala quando o FPS cai)</label>
+  <h3 class="gfx-sec">Reflexos</h3>
+  <label>Reflexos <select id="gReflect"></select></label>
+  <label class="check"><input id="gWetRaft" type="checkbox"> Jangada molhada na chuva (poças, madeira brilhando; seca no sol)</label>
+  <p class="gfx-tip">Metais (armas, canhões, peças de ferro) e a jangada molhada refletem o ambiente. "Só o céu" é leve; "Tempo real" fotografa a cena em volta da jangada (mar, ilhas, navios, raios) e pesa um pouco mais.</p>
   <h3 class="gfx-sec">Imersão <small>(opcional — não muda a predefinição)</small></h3>
   <label class="slider">Tremor da câmera <input id="gShake" type="range" min="0" max="100" step="10"><small id="gShakeVal"></small></label>
   <label>Profundidade de campo <select id="gDof"></select></label>
@@ -127,12 +133,19 @@
 </div>
 
 <div id="lootPanel" hidden>
-  <header>
-    <h2 id="lootTitle">Caixa de suprimentos</h2>
-    <button id="lootClose" type="button" aria-label="Fechar caixa">Fechar</button>
-  </header>
-  <p id="lootStatus"></p>
-  <div id="lootItems"></div>
+  <div class="loot-lid"><i></i></div>
+  <div class="loot-body">
+    <header>
+      <div class="loot-head"><span class="loot-crest" aria-hidden="true"></span><div><p class="eyebrow" id="lootKind">Baú</p><h2 id="lootTitle">Caixa de suprimentos</h2></div></div>
+      <button id="lootClose" type="button" aria-label="Fechar caixa">Fechar</button>
+    </header>
+    <p id="lootStatus"></p>
+    <div id="lootItems"></div>
+    <div class="loot-foot">
+      <p id="lootTip"></p>
+      <button id="lootAll" type="button" hidden>Pegar tudo</button>
+    </div>
+  </div>
 </div>
 
 <div id="help" hidden>
@@ -140,18 +153,19 @@
     <h2>Controles</h2>
     <p class="tip">Teclas padrão — todas podem ser trocadas em Menu → Controles ou no painel de opções (botão ⌨ Teclas).</p>
     <table>
-      <tr><td>W A S D</td><td>andar</td><td>Shift</td><td>correr</td></tr>
-      <tr><td>Espaço</td><td>pular / subir em bordas / sair da água</td><td>Mouse ou setas</td><td>câmera</td></tr>
+      <tr><td>W A S D</td><td>andar</td><td>Shift</td><td>correr (para a frente)</td></tr>
+      <tr><td>Espaço</td><td>pular / agarrar e subir bordas / sair da água</td><td>Mouse ou setas</td><td>câmera</td></tr>
+      <tr><td>Ctrl</td><td>agachar · correndo: deslizar · caindo: rolar (evita dano)</td><td>Q</td><td>esquivar (qualquer arma)</td></tr>
       <tr><td>E</td><td>abrir caixote · vela (no mastro)</td><td>Z / C</td><td>soldar no build / girar vela</td></tr>
       <tr><td>Botão esquerdo</td><td>pegar a peça contornada de verde</td><td>Q</td><td>soltar a peça carregada</td></tr>
       <tr><td>Mouse + WASD</td><td>mover câmera, peça e personagem</td><td>G (construindo)</td><td>reposicionar peça em frente à mira</td></tr>
       <tr><td>R</td><td>liberar cursor e arrastar os anéis do gizmo</td><td>Shift durante o arraste</td><td>encaixar rotação (15°)</td></tr>
       <tr><td>Roda (carregando)</td><td>girar a peça 15° · Shift+roda inclina</td><td>T</td><td>endireitar a peça</td></tr>
-      <tr><td>B (construindo)</td><td>build assistida: a peça gruda nos pontos de encaixe</td><td>Botão do meio</td><td>chute (quebra a guarda)</td></tr>
+      <tr><td>B (construindo)</td><td>build assistida: a peça gruda nos pontos de encaixe</td><td>Botão do meio</td><td>chute (quebra a guarda e empurra — até para o mar)</td></tr>
       <tr><td>Botão direito no gizmo</td><td>mover a câmera</td><td>Esc / botão direito fora do gizmo</td><td>cancelar e restaurar peça</td></tr>
-      <tr><td>1 2 3 / roda</td><td>trocar arma do inventário</td><td>R (sem construir)</td><td>recarregar</td></tr>
+      <tr><td>1 2 3 / roda</td><td>trocar arma do inventário</td><td>R (sem construir)</td><td>recarregar · com arma branca: pistola de pederneira</td></tr>
       <tr><td>F</td><td>alternar 1ª / 3ª pessoa</td><td>Botão direito</td><td>mirar (armas de fogo)</td></tr>
-      <tr><td>Clique / segurar</td><td>golpe leve na hora (combo de 3) / segurar depois carrega o pesado</td><td>Botão direito · Q</td><td>bloquear (no instante certo = parry; antes do impacto = finta) · esquivar</td></tr>
+      <tr><td>Clique / segurar</td><td>golpe (sequência de 3) / segurar e soltar = investida</td><td>Botão direito</td><td>defender (gasta fôlego)</td></tr>
       <tr><td>I / O</td><td>zoom da câmera em 3ª pessoa (perto / longe)</td><td>G · F3</td><td>opções gráficas · contador de FPS</td></tr>
       <tr><td>4 / 5</td><td>bandagem / kit médico</td><td>H</td><td>ajuda</td></tr>
       <tr><td>V (segurar)</td><td>falar no chat de voz</td><td>Menu → Opções</td><td>configurar microfone e voz</td></tr>
@@ -180,7 +194,7 @@
     <b>🌀 No redemoinho</b> o vento empurra quem está a bordo para FORA: ande contra ele (na direção do redemoinho) para se firmar, ou você escorrega e cai — e na água o redemoinho te puxa.<br>
     <b>🏝 Mar cheio / Mar seco:</b> depois da partida o mar alterna entre cheio e totalmente seco — fique de olho na água baixando. Seco, o fundo do mar vira chão: ande à vontade, junte destroços — os de metal afundam e só aparecem aí — e saqueie naufrágios com baús. A jangada fica encalhada até a água voltar; quem estiver longe precisa nadar de volta!<br>
     <b>Habilidades dos chefes:</b> Escafandrista — jato d'água que cega por 4 s (saia do lugar quando ele mirar a mangueira; bloquear de frente reduz) e pisão com onda de choque (pule!). Metralhador — granada quando você se esconde. Kraken — tinta quando a cabeça incha (vire de costas).<br>
-    <b>Torreta-arpão:</b> vem do loot como peça — carregue e solde na jangada. Dispara um arpão que crava em inimigos, tubarões e navios e fisga caixotes.<br>
+    <b>Torreta-arpão:</b> fica jogada no <b>fundo do mar</b> — ache na seca (anel dourado no chão) e pegue com [E]; ela aparece como peça: carregue e solde na jangada. Dispara um arpão que crava em inimigos, tubarões e navios e fisga caixotes.<br>
     <b>Bases militares:</b> o <b>Metralhador</b> guarda o pátio com uma minigun — quando os canos começam a girar (<b>!!</b>), procure cobertura; depois da rajada ela superaquece e ele fica exposto. Derrotado, larga a <b>Minigun</b> com 140 balas (sem recarga; ela gira antes de atirar e é pesada).<br>
     <b>Grupo:</b> até 6 jogadores; cada aliado deixa os inimigos um pouco mais resistentes (e as invasões com mais piratas).<br>
     <b>Nadar cansa:</b> na água a estamina desce e não volta; sem fôlego você começa a se afogar e perde vida aos poucos — volte para a jangada!<br>
@@ -188,14 +202,17 @@
     <b>Eventos do mar:</b> <b>Kraken</b> (corte os tentáculos que agarram a jangada e atire no olho quando a cabeça subir) · <b>tubarões</b> (mordem quem cair na água; dá para matar) · <b>peixes voadores</b> (acerte no ar ou pegue no convés com E: viram comida, tecla =) · <b>tempestade de raios</b> (ondas gigantes o tempo todo; fuja dos anéis brilhando; vela levantada atrai raio para o mastro; raio na água eletrocuta tubarões e piratas) · <b>navio-fantasma</b> na névoa verde (tiro fraco, mas aguenta muito).<br>
     <b>☠ Piratas:</b> invasões anunciadas: às vezes balsas remando até a jangada; às vezes um <b>navio de abordagem</b> que vem de longe bombardeando com canhão, encosta no costado e a tripulação pula de corda para o convés — derrote todos e o navio foge.</p>
     <h3>Duelo de espadas</h3>
-    <p><b>Defender não é imune:</b> cada golpe defendido gasta muita estamina e ainda passa um pouco de dano, e a estamina <b>não volta</b> enquanto você segura a defesa. Sem estamina a guarda quebra: você fica atordoado e toma o golpe inteiro. Quem fica só defendendo é cercado. O <b>parry</b> (defender no instante do golpe) não conta se você ficar apertando e soltando a defesa.<br>
-    <b>⚠ vermelho</b> = golpe imbloqueável (estocada): só esquivando.<br>
-    <b>Postura</b> (barra amarela sobre o inimigo): enche com parry, golpes na guarda e pancadas. Cheia, ele fica <b>ABERTO</b> e o próximo golpe é uma <b>EXECUÇÃO</b> (mata na hora; nos chefes tira um bom pedaço). Depois de um parry, ataque logo para um <b>CONTRA-ATAQUE</b> com dano dobrado.</p>
-    <p>O golpe leve sai no clique; clique de novo durante o golpe para emendar o combo. <b>Espada com espada:</b> se você golpear enquanto o inimigo também está golpeando, as lâminas se chocam (CLANG) — os dois recuam e ele fica aberto para um contra-ataque. Inimigos que <b>defendem</b> seguram golpes leves e podem revidar na hora: use o <b>chute</b> (botão do meio) ou o golpe pesado para quebrar a guarda. Cuidado com o aviso <b>✋ azul</b>: é o chute deles, que atravessa o seu bloqueio — esquive ou bata antes. Piratas podem largar o <b>Sabre pirata</b>.<br>
+    <p><b>Golpes:</b> cada clique é um golpe da sequência <b>corte → revés → corte forte</b>, com um passo à frente — dá para andar e pular golpeando, e o clique feito durante um golpe fica guardado. <b>Segure</b> o clique para preparar a <b>investida</b> e <b>solte</b> para disparar para a frente: acerta o primeiro no caminho, derruba e quebra a guarda.<br>
+    <b>Defender</b> (botão direito): segura o que vem de frente, mas <b>não é imune</b>: cada golpe defendido gasta fôlego (o pesado gasta muito), passa um pouco de dano e o fôlego não volta enquanto você defende. Sem fôlego a guarda quebra e o golpe entra inteiro. O golpe leve do inimigo <b>rebate</b> na sua lâmina e ele fica aberto — é a hora de bater. O golpe pesado (<b>!!</b>) te empurra; o chute e o golpe <b>⚠</b> quebram a defesa: esquive (Q) ou interrompa com chute ou pistola.<br>
+    <b>Inimigos:</b> armam o golpe antes (o braço sobe, a luva acende e aparece a marca) e o dano cai quando a lâmina passa. No fim do aviso param de girar: um passo para o lado faz o golpe passar. Até 2 atacam juntos; no 3º golpe seguido eles defendem ou recuam. De <b>guarda alta</b> ele defende o golpe leve e devolve no 2º — use <b>chute</b> ou <b>investida</b>. Levar um golpe interrompe o seu golpe que ainda não acertou.<br>
+    <b>Chute</b> (botão do meio): empurra e quebra a guarda; perto da borda da jangada, joga o pirata <b>no mar</b>. <b>Pistola de pederneira</b> ([R] com arma branca): um tiro para onde a mira aponta, recarrega sozinha em 6 s; interrompe qualquer golpe e quebra a guarda.<br>
+    <b>Armas de fogo:</b> tiro na cabeça dá mais dano; de longe o dano cai (a escopeta perde muito); andando e principalmente pulando a mira abre. Piratas podem largar o <b>Sabre pirata</b>.<br>
     Inimigos não enxergam nem atiram através de paredes: use cabanas e paliçadas como cobertura.</p>
+    <h3>Movimento e parkour</h3>
+    <p>Pule contra uma borda (ou chegue nela no ar indo para a frente) para <b>agarrar e subir</b>. Correndo contra um obstáculo baixo você <b>passa por cima</b> sem parar. <b>Correndo + Ctrl = deslize</b> (pule no fim para manter o embalo). Numa queda alta, aperte <b>Ctrl</b> pouco antes de tocar o chão para <b>rolar</b> e não se machucar. Dá para pular logo depois de sair de uma borda e o pulo apertado um pouco antes de tocar o chão também vale.</p>
     <h3>Ferramentas</h3>
     <p><b>🔨 Martelo</b> (vem na caixa inicial): martele uma peça da jangada para consertá-la — não gasta material. Também serve de arma.<br>
-    <b>⚓ Torreta-gancho</b> (achada em naufrágios e destroços): instale no convés com [E] como o canhão e sente nela. O mouse mira (a linha pontilhada mostra o arco), o clique dispara o gancho e clica de novo para recolher. Fisga <b>caixotes de loot boiando</b>, <b>aliados</b> (resgate quem está nadando ou caído) e <b>inimigos</b> (puxa e deixa tonto).<br>
+    <b>⚓ Torreta-gancho</b> (achada no fundo do mar, na seca): instale no convés com [E] como o canhão e sente nela. O mouse mira (a linha pontilhada mostra o arco), o clique dispara o gancho e clica de novo para recolher. Fisga <b>caixotes de loot boiando</b>, <b>aliados</b> (resgate quem está nadando ou caído) e <b>inimigos</b> (puxa e deixa tonto).<br>
     <b>🪕 Banjo</b>: clique com ele na mão para tocar/parar uma música (Oh! Susanna, Drunken Sailor, Camptown Races). [B] ou botão direito abre o painel para tocar nota por nota (fileira A–Ç e Q–P; Shift = sustenido). Enquanto você toca, os <b>aliados por perto recuperam vida</b> devagar (e você um pouco).<br>
     As armas não quebram.</p>
     <h3>Estruturas no meio do mar</h3>
@@ -204,7 +221,7 @@
     <h3>Inimigos</h3>
     <p><b>Sobreviventes</b> (ilhas): porrete, <b>lanceiro</b> (alcance longo), <b>esquivo</b> (desvia quando você mira nele, com recarga), atirador e pesado. <b>Soldados</b> (bunkers e bases militares): rifle, <b>escopeteiro</b> (chumbo de perto) e <b>atirador de elite</b> (um laser vermelho avisa o tiro — saia da mira). <b>Piratas</b> (mar): sabre, <b>duelista</b> (desvia), <b>pistoleiro</b> e <b>bombardeiro</b> (joga bombas com pavio). Quanto mais longe na rota, mais perigosos. Com o mar seco os piratas descem das balsas e vêm <b>a pé</b> pelo fundo.</p>
     <h3>Batalha naval</h3>
-    <p>Bem longe na rota dá para achar um <b>canhão improvisado</b> (um galão d'água com cano de ferro) em caixas e naufrágios. A bordo, olhe para um ponto livre do convés e aperte [E] para instalar; [E] no canhão para sentar nele.<br>
+    <p>Os <b>canhões</b> ficam jogados no <b>fundo do mar</b>, meio enterrados: quando o mar secar, procure o <b>anel dourado</b> no chão e pegue com [E]. O <b>canhão improvisado</b> (galão d'água com cano de ferro) aparece em qualquer lugar; o <b>canhão de ferro</b>, do meio da rota em diante. A bordo, olhe para um ponto livre do convés e aperte [E] para instalar; [E] no canhão para sentar nele.<br>
     No canhão: o <b>mouse</b> (ou WASD) gira e levanta o cano, a linha pontilhada mostra a trajetória e o <b>círculo</b> marca onde a bala cai (fica vermelho quando vai acertar um navio; o arco é a recarga). <b>Clique</b> dispara, [E] sai.<br>
     As balas do canhão são <b>infinitas</b>, mas a recarga é longa (~7 s).<br>
     Depois que você tem um canhão instalado, <b>navios piratas grandes</b> aparecem de vez em quando, emparelham ao lado e disparam bordadas. Cada acerto danifica, incendeia e inclina o navio — alguns acertos e ele <b>afunda</b>, soltando <b>caixotes de loot que boiam</b> (pegue com [E] ou puxe com o gancho).<br>
@@ -251,6 +268,7 @@
         <button type="button" data-tab="char">Personagem</button>
         <button type="button" data-tab="options">Opções</button>
         <button type="button" data-tab="controls">Controles</button>
+        <button type="button" data-tab="news">Novidades<b id="newsBadge" class="news-badge" hidden>NOVO</b></button>
       </nav>
       <label class="captain"><span>Nome do capitão</span><input id="name" maxlength="16" placeholder="Náufrago" autocomplete="nickname"></label>
     </aside>
@@ -363,6 +381,13 @@
         </div>
       </section>
 
+      <section class="tab tab-news" data-tab="news">
+        <p class="eyebrow">Notas de atualização</p>
+        <h2>Novidades</h2>
+        <p class="lead">Todas as atualizações do Jangatec. A mais nova fica aberta; clique numa versão antiga para ver o que ela trouxe.</p>
+        <div id="patchNotes"></div>
+      </section>
+
       <section class="tab" data-tab="controls">
         <p class="eyebrow">Teclado e mouse</p>
         <h2>Controles</h2>
@@ -383,6 +408,15 @@
       <p class="err" id="pwErr"></p>
       <div class="row2"><button type="button" class="ghost" id="pwCancel">Cancelar</button><button type="submit" class="primary">Entrar</button></div>
     </form>
+  </div>
+  <div id="lobbyModal" class="modal" hidden>
+    <div class="modal-card lobby-card">
+      <h3 id="lobbyTitle">Sala</h3>
+      <p class="lobby-sub"><span id="lobbyCount">1/4</span> náufragos a bordo do helicóptero</p>
+      <ul id="lobbyList" class="lobby-list"></ul>
+      <p class="tip" id="lobbyTip">Aguardando o capitão iniciar a partida…</p>
+      <div class="row2"><button type="button" class="ghost" id="lobbyLeave">Sair</button><button type="button" class="primary" id="lobbyStart">Iniciar partida</button></div>
+    </div>
   </div>
 </div>
 

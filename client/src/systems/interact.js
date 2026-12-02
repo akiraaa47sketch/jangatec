@@ -55,9 +55,10 @@ export class Interact {
       const boat = G.boat, [plx, plz] = boat.toLocal(p.x, p.z);
       for (const c of naval.turrets) {
         const d = Math.hypot(c.x - plx, c.z - plz);
-        if (d < 1.9) consider(d + 0.2, { label: c.type === 'gancho' ? 'Usar torreta-arpão' : 'Usar canhão', run: () => naval.man(c) });
+        if (d < 1.9) consider(d + 0.2, { label: c.type === 'gancho' ? 'Usar torreta-arpão' : c.type === 'canhao_ferro' ? 'Usar canhão de ferro' : 'Usar canhão', run: () => naval.man(c) });
       }
       if (G.survival.inv.canhao > 0 && naval.canInstallHere('canhao')) consider(1.6, { label: 'Instalar canhão aqui', run: () => naval.install('canhao') });
+      if (G.survival.inv.canhao_ferro > 0 && naval.canInstallHere('canhao_ferro')) consider(1.55, { label: 'Instalar canhão de ferro aqui', run: () => naval.install('canhao_ferro') });
       let dmg = null, dd = 2.2;
       for (const piece of boat.pieces.values()) {
         if (!naval.destructible(piece)) continue;
@@ -65,7 +66,7 @@ export class Interact {
         if (hp < max - 0.5 && d < dd) { dd = d; dmg = { piece, pct: Math.round(100 * hp / max) }; }
       }
       if (dmg) { // dica: o conserto é com o martelo
-        const nome = dmg.piece.physObj ? dmg.piece.physObj.def.nome : (dmg.piece.type === 'canhao' ? 'canhão' : 'peça');
+        const nome = dmg.piece.physObj ? dmg.piece.physObj.def.nome : (dmg.piece.type === 'canhao' ? 'canhão' : dmg.piece.type === 'canhao_ferro' ? 'canhão de ferro' : 'peça');
         const hammer = G.combat.weaponId === 'martelo';
         consider(dd + 0.6, { label: `${nome} ${dmg.pct}% — ${hammer ? 'martele para consertar' : 'use o martelo para consertar'}` });
       }
@@ -81,6 +82,15 @@ export class Interact {
       if (d) consider(0.4, { label: `Pegar ${lootLabel(d.loot)}`, run: () => G.drops.take(d) });
     }
     // caixotes de loot boiando (navios afundados)
+    // abordagem: gancho da jangada até o navio (olhando para ele), barril de pólvora e volta
+    if (naval && naval.ships.size && !naval.zip) {
+      const keg = naval.kegNear(p);
+      if (keg) consider(0.3, { label: 'Acender o barril de pólvora (fuja!)', run: () => naval.lightFuse(keg) });
+      const back = naval.zipBackFrom();
+      if (back) consider(3, { label: 'Lançar gancho e voltar para a jangada', run: () => naval.startZipBack(back) });
+      const tgt = naval.boardTarget();
+      if (tgt) consider(3, { label: 'Lançar gancho e ABORDAR o navio', run: () => naval.startZip(tgt) });
+    }
     if (naval) {
       const crate = naval.nearestCrate();
       if (crate) consider(0.5, { label: 'Abrir caixote boiando', run: () => naval.takeCrate(crate) });
@@ -111,23 +121,34 @@ export class Interact {
     this.lootOpen = true;
     G.input.setCursorMode(true);
     G.world.animateCrateOpen(crate.id);
+    if (!crate.opened || !crate._fx) { // primeira abertura: a tampa estoura com poeira e brilho dourado
+      crate._fx = true;
+      const p = { x: crate.x, y: crate.y + 0.6, z: crate.z };
+      if (G.vfx) { G.vfx.dust({ x: crate.x, y: crate.y + 0.1, z: crate.z }, 10, 0xcbb894, 2.2); G.vfx.sparks(p, 22, 0xffd36e, 3.5, 0.7); G.vfx.ring({ x: crate.x, y: crate.y, z: crate.z }, { color: 0xffd36e, from: 0.3, to: 2.2, life: 0.45 }); }
+      if (G.events) G.events.shake = Math.max(G.events.shake, 0.12);
+    }
 
+    // a janela só aparece depois que a tampa 3D abre (dá para ver o baú abrindo e a luz saindo)
+    const title = crate.id === 'i0,1c0' ? 'Cache inicial' : crate.id[0] === 'b' ? 'Baú do naufrágio' : 'Caixa de suprimentos';
+    const showPending = () => { if (this.openCrateId === crate.id && !this.gotLoot) G.hud.openLoot(title, {}, null, () => this.closeCrate(), true); };
+    this.gotLoot = false;
+    setTimeout(showPending, 320);
     if (G.net.online) {
-      G.hud.openLoot(crate.id === 'i0,1c0' ? 'Cache inicial' : 'Caixa de suprimentos', {}, null, () => this.closeCrate(), true);
       G.net.send({ t: 'crate:open', id: crate.id, x: crate.x, z: crate.z });
       return;
     }
 
     const state = G.world.openCrate(crate.id, 1);
     if (!state) { this.closeCrate(); return; }
-    this.setCrateState(crate.id, state.loot);
+    setTimeout(() => { if (this.openCrateId === crate.id) this.setCrateState(crate.id, state.loot); }, 560);
   }
 
   setCrateState(id, loot) {
     const G = this.G;
     G.world.applyCrateState(id, loot);
     if (this.openCrateId === id) {
-      G.hud.openLoot(id === 'i0,1c0' ? 'Cache inicial' : 'Caixa de suprimentos', loot,
+      this.gotLoot = true;
+      G.hud.openLoot(id === 'i0,1c0' ? 'Cache inicial' : id[0] === 'b' ? 'Baú do naufrágio' : 'Caixa de suprimentos', loot,
         (item, amount) => this.takeLoot(item, amount), () => this.closeCrate());
     }
   }
@@ -188,7 +209,7 @@ export class Interact {
       } else this.reviveT = 0;
       return;
     }
-    if (c.remove && inp.act('unweld')) G.build.tryRemoveWelded(c.remove);
+    if (c.remove && inp.act('unweld')) { if (G.build.tryRemoveWelded(c.remove)) G.build.splitOrphans(); }
     else if (inp.act('interact') && c.run) { c.run(); if (G.viewmodel) G.viewmodel.onInteract(); }
     if (c.mast && !c.installSail) {
       const turn = (inp.held('sailLeft') ? 1 : 0) - (inp.held('sailRight') ? 1 : 0); // + = vira para a esquerda (+X)

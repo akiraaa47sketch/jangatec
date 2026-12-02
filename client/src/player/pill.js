@@ -1,7 +1,7 @@
 // Personagem "Pílula": modelo procedural personalizável (cápsula, rostos, luvas, calçados e
 // chapéus) + animação própria. Altura do modelo ≈ 3,24 unidades; o jogo escala para ~1,75 m.
 import * as THREE from '../three.js';
-import { attachRealHands, animateRealHands } from './pillhands.js';
+import { attachRealHands, animateRealHands, poseWeaponHands } from './pillhands.js';
 import { PILL_OUTFITS, PILL_BACKS, makeOutfit, makeBack, OUTFIT_DEPTH } from './clothes.js';
 export { PILL_OUTFITS, PILL_BACKS };
 
@@ -244,7 +244,19 @@ function makeFaceLayer(id) {
 }
 
 // Plástico com arranhões/manchas na cor dada; com rosto quando face != null.
+// Sem rosto, a textura é sempre igual para a mesma cor: fica guardada e é compartilhada (desenhar
+// 1024 px de canvas por pílula travava o quadro quando uma ilha nova trazia vários inimigos).
+const _bodyTexCache = new Map();
 function bodyTexture(color, H, face, seed) {
+  if (!face) {
+    const k = `${color}|${H}|${seed}`;
+    let t = _bodyTexCache.get(k);
+    if (!t) { t = drawBodyTexture(color, H, null, seed); t.userData.shared = true; _bodyTexCache.set(k, t); }
+    return t;
+  }
+  return drawBodyTexture(color, H, face, seed);
+}
+function drawBodyTexture(color, H, face, seed) {
   const W = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = hex(color); g.fillRect(0, 0, W, H);
@@ -265,7 +277,15 @@ function bodyTexture(color, H, face, seed) {
 }
 
 // Parte do perfil da cápsula entre os comprimentos de arco `from` e `to` (de baixo para cima).
+// Mesma forma = mesma geometria (compartilhada entre todas as pílulas).
+const _latheCache = new Map();
 function capsuleLathe(R, L, from, to) {
+  const k = `${R}|${L}|${from}|${to}`;
+  let g = _latheCache.get(k);
+  if (!g) { g = makeCapsuleLathe(R, L, from, to); g.userData.shared = true; _latheCache.set(k, g); }
+  return g;
+}
+function makeCapsuleLathe(R, L, from, to) {
   const pts = [], N = 64, arcCap = Math.PI / 2 * R;
   for (let i = 0; i <= N; i++) {
     const s = from + (to - from) * (i / N);
@@ -502,6 +522,25 @@ const HATS = {
     g.add(at(new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 2), matte(0xf4f1ea, 1)), 0, (HAT_R + 0.025) * 1.12 + 0.06, 0));
     return g;
   },
+  // (inimigos) cor em hex ou índice da paleta
+  boina(color) { // boina militar: disco achatado caído para o lado, com distintivo
+    const hex = color > 64 ? color : (PILL_COLORS[color] || PILL_COLORS[0]).hex, m = matte(hex, 0.95);
+    const g = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.SphereGeometry(HAT_R + 0.06, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), m);
+    top.scale.set(1.08, 0.38, 1.02); top.position.set(-0.05, 0.12, -0.02); top.rotation.z = 0.18; g.add(top);
+    g.add(hatBand(0.03, 0.06, 0.1, matte(0x1a1a1a, 0.9)));
+    g.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshStandardMaterial({ color: 0xd8b04a, metalness: 0.8, roughness: 0.3 })), 0.12, 0.12, domeR(0.12) + 0.035));
+    return g;
+  },
+  capuz(color) { // capuz largo cobrindo a cabeça e caindo nas costas
+    const hex = color > 64 ? color : (PILL_COLORS[color] || PILL_COLORS[7]).hex, m = new THREE.MeshStandardMaterial({ color: hex, roughness: 1, side: THREE.DoubleSide });
+    const g = new THREE.Group();
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(HAT_R + 0.07, 22, 12, Math.PI * 0.18, Math.PI * 1.64, 0, Math.PI * 0.62), m);
+    hood.rotation.y = Math.PI; hood.position.y = -0.02; g.add(hood);
+    const drape = new THREE.Mesh(new THREE.CylinderGeometry(HAT_R + 0.07, HAT_R + 0.12, 0.35, 22, 1, true, Math.PI * 0.35, Math.PI * 1.3), m);
+    drape.rotation.y = Math.PI; drape.position.y = -0.2; g.add(drape);
+    return g;
+  },
 };
 
 // ---------- montagem ----------
@@ -524,6 +563,7 @@ export function makePill(options = {}) {
   const white = new THREE.Mesh(capsuleLathe(R, L, 0, SPLIT), plastic(0xffffff, bodyTexture(baseHex, Math.round(SPLIT * pxPerM), null, 7)));
   const red = new THREE.Mesh(capsuleLathe(R, L, SPLIT, TOTAL), plastic(0xffffff, bodyTexture(capHex, Math.round((TOTAL - SPLIT) * pxPerM), null, 3)));
   body.add(white, red);
+  white.userData.lodKeep = red.userData.lodKeep = true; // de longe só a cápsula aparece (core/lod.js)
   const face = makeFaceLayer(o.face); if (face) body.add(face.mesh);
   const seam = new THREE.Mesh(new THREE.TorusGeometry(R + 0.004, 0.008, 6, 64), plastic(capHex));
   seam.rotation.x = Math.PI / 2; seam.position.y = SEAM_Y; body.add(seam);
@@ -532,7 +572,8 @@ export function makePill(options = {}) {
   const parts = { body, gloveMat }; // gloveMat: usado no brilho de aviso dos inimigos
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group(); shoulder.position.set(side * (R - 0.03), SEAM_Y - 0.12, 0); body.add(shoulder);
-    shoulder.add(limb([new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.12, -0.15, 0), new THREE.Vector3(side * 0.16, -0.42, 0.02), new THREE.Vector3(side * 0.15, -0.62, 0.04)], limbMat));
+    const arm = limb([new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.12, -0.15, 0), new THREE.Vector3(side * 0.16, -0.42, 0.02), new THREE.Vector3(side * 0.15, -0.62, 0.04)], limbMat);
+    arm.userData.armLimb = true; shoulder.add(arm); // com as mãos 3D vira mangueira dinâmica (pillhands.js)
     const gl = glove(gloveMat); gl.position.set(side * 0.15, -0.84, 0.05); gl.rotation.z = side * 0.1; shoulder.add(gl);
     gl.userData.wrist = new THREE.Vector3(side * 0.15, -0.6, 0.04); // fim do braço: onde entra o pulso da mão 3D
     (parts.gloves || (parts.gloves = {}))[side < 0 ? 'R' : 'L'] = gl;
@@ -562,11 +603,11 @@ export function makePill(options = {}) {
     }
   }
   // roupa (tronco + mangas nos ombros) e acessório (costas / ombro esquerdo)
-  if (!options.npc) {
+  if (!options.npc || (o.outfit && o.outfit !== 'nenhuma') || (o.back && o.back !== 'nenhum')) { // inimigos também vestem (cores em hex)
     const anims = [];
-    const outfit = makeOutfit(o.outfit, PILL_COLORS[o.outfitColor] ? PILL_COLORS[o.outfitColor].hex : 0x7a4a2a);
+    const outfit = makeOutfit(o.outfit, o.outfitHex ?? (PILL_COLORS[o.outfitColor] ? PILL_COLORS[o.outfitColor].hex : 0x7a4a2a), o.outfitHex != null);
     if (outfit) { body.add(outfit.body); if (outfit.sleeves.R) parts.armR.add(outfit.sleeves.R); if (outfit.sleeves.L) parts.armL.add(outfit.sleeves.L); }
-    const back = makeBack(o.back, PILL_COLORS[o.outfitColor] ? PILL_COLORS[o.outfitColor].hex : 0xa83a2c, OUTFIT_DEPTH[o.outfit] || 0);
+    const back = makeBack(o.back, o.backHex ?? (PILL_COLORS[o.outfitColor] ? PILL_COLORS[o.outfitColor].hex : 0xa83a2c), OUTFIT_DEPTH[o.outfit] || 0);
     if (back) { body.add(back.body); if (back.shoulderL) parts.armL.add(back.shoulderL); if (back.anim) anims.push(back.anim); }
     if (anims.length) parts.clothesAnim = anims;
   }
@@ -583,9 +624,9 @@ export function disposePill(pill) {
   const face = pill.userData.face && pill.userData.face.mesh;
   pill.traverse((m) => {
     if (!m.isMesh || m.userData.sharedGeo) return; // mão 3D: geometria compartilhada com as outras
-    m.geometry.dispose();
+    if (!m.geometry.userData.shared) m.geometry.dispose(); // corpo: geometria guardada e compartilhada
     if (m === face) { m.material.dispose(); return; } // quadros do rosto são compartilhados
-    if (m.material.map) m.material.map.dispose();
+    if (m.material.map && !m.material.map.userData.shared) m.material.map.dispose();
     m.material.dispose();
   });
 }
@@ -594,10 +635,13 @@ export function disposePill(pill) {
 //        | windup | heavyWindup | slam | guard | stagger | dodge | slashR | slashL | thrust | uppercut | spin
 //        | parry | roll | sidestep | crawl | kick | clash
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
 const smooth01 = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const easeOut3 = (x) => { x = Math.max(0, Math.min(1, x)); return 1 - (1 - x) ** 3; }; // arranque rápido, freia no fim (golpes)
 // Partes animadas: a pose calcula o ALVO e animatePill mistura suavemente do quadro anterior para
 // ele (sem "estalos" ao trocar de pose). Ângulos misturados pelo caminho mais curto (giros de 360°).
 const BLEND_PARTS = ['body', 'armL', 'armR', 'legL', 'legR'];
+const CROUCH_SKIP = ['swim', 'crawl', 'climb', 'vault', 'roll', 'row', 'leap', 'jump', 'sidestep', 'dodge', 'kick', 'spin', 'slide', 'lunge'];
 const _snap = new Float32Array(BLEND_PARTS.length * 3 + 2);
 const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 export function animatePill(pill, speed, dt, pose = 'walk', progress = 0) {
@@ -618,8 +662,9 @@ export function animatePill(pill, speed, dt, pose = 'walk', progress = 0) {
   p.body.position.y = _snap[15] + (p.body.position.y - _snap[15]) * k;
   p.body.position.z = _snap[16] + (p.body.position.z - _snap[16]) * k;
   animateFace(pill.userData, dt);
-  pill.userData.pose = pose;
+  pill.userData.pose = pose; pill.userData.poseP = progress;
   animateRealHands(pill, dt);
+  poseWeaponHands(pill, dt);
   if (p.clothesAnim) for (const f of p.clothesAnim) f(dt, speed, pill.userData.phase || 0);
 }
 
@@ -736,17 +781,21 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.armR.rotation.set(0.9 * k2 + tr, 0, -0.35 - 0.4 * k2); p.armL.rotation.set(-0.9 * k2, 0, 0.35);
     p.body.rotation.set(-0.1 * k2, 0.45 * k2, 0.04 * k2); p.body.position.y = BODY_Y - 0.1 * k2;
     p.legL.rotation.set(-0.45 * k2, 0, 0.1); p.legR.rotation.set(0.35 * k2, 0, -0.1);
-  } else if (pose === 'charge') { // carregando o pesado: arma por cima do ombro, tronco torcido, base larga
-    const k2 = smooth01(progress), full = progress >= 1 ? 1 : 0, tr = Math.sin(ph * 31) * (0.012 + 0.03 * full) * k2;
-    p.armR.rotation.set(-2.35 * k2 + tr, 0.25 * k2, -0.55 * k2); p.armL.rotation.set(-1.95 * k2 - tr, -0.55 * k2, 0.65 * k2);
-    p.body.rotation.set(-0.14 * k2, 0.65 * k2 + tr, 0.06 * k2); p.body.position.y = BODY_Y - 0.15 * k2;
-    p.legL.rotation.set(-0.55 * k2, 0, 0.18 * k2); p.legR.rotation.set(0.45 * k2, 0, -0.18 * k2);
-  } else if (pose === 'heavyStrike') { // solta a carga: corte diagonal de cima, avançando, e volta
-    const u = Math.min(1, progress), a = u < 0.42 ? smooth01(u / 0.42) : 1, back = u > 0.68 ? smooth01((u - 0.68) / 0.32) : 0, h = 1 - back;
-    const rx = -2.35 + 2.0 * a, ry = 0.25 - 0.75 * a, rz = -0.55 + 0.35 * a;
-    p.armR.rotation.set(rx * h, ry * h, rz * h); p.armL.rotation.set((-1.95 + 1.7 * a) * h, (-0.55 + 0.4 * a) * h, (0.65 - 0.2 * a) * h);
-    p.body.rotation.set((-0.14 + 0.6 * a) * h, (0.65 - 1.2 * a) * h, (0.06 - 0.12 * a) * h); p.body.position.y = BODY_Y - (0.15 + 0.08 * a) * h;
-    p.legL.rotation.set(-0.75 * a * h, 0, 0.18 * h); p.legR.rotation.set(0.55 * a * h, 0, -0.18 * h);
+  } else if (pose === 'charge') { // carregando o pesado: arma bem alta atrás do ombro, tronco torcido, base larga e baixa
+    const k2 = smooth01(progress), full = progress >= 1 ? 1 : 0, tr = Math.sin(ph * 31) * (0.012 + 0.035 * full) * k2;
+    const pulse = full ? Math.sin(ph * 5) * 0.04 : 0; // carga cheia: respira pesado, pronto para soltar
+    p.armR.rotation.set(-2.6 * k2 + tr, 0.45 * k2, -0.7 * k2); p.armL.rotation.set(-2.25 * k2 - tr, -0.35 * k2, 0.75 * k2);
+    p.body.rotation.set(-0.2 * k2 + pulse, 0.85 * k2 + tr, 0.1 * k2); p.body.position.y = BODY_Y - 0.2 * k2 + pulse * 0.5; p.body.position.z = -0.08 * k2;
+    p.legL.rotation.set(-0.6 * k2, 0, 0.22 * k2); p.legR.rotation.set(0.5 * k2, 0, -0.22 * k2);
+  } else if (pose === 'heavyStrike') { // PESADO: arma por cima da cabeça → desce na frente com tudo e um passo → segura → volta
+    const u = Math.min(1, progress), wind = smooth01(u / 0.2), smash = easeOut3((u - 0.2) / 0.2), rec = smooth01((u - 0.66) / 0.34), on = 1 - rec;
+    const hop = Math.sin(Math.min(1, u / 0.2) * Math.PI) * 0.05;
+    const ax = lerp(lerp(-0.4, -2.75, wind), -0.6, smash); // braço da arma: lá em cima → aponta para a frente e para baixo
+    p.armR.rotation.set(ax * on - 0.35 * rec, 0, (-0.25 * wind * (1 - smash) - 0.1) * on - 0.06 * rec);
+    p.armL.rotation.set(lerp(lerp(-0.3, -2.5, wind), -0.7, smash) * on - 0.3 * rec, 0, (0.3 * wind * (1 - smash) + 0.15) * on + 0.06 * rec);
+    p.body.rotation.set((-0.18 * wind * (1 - smash) + 0.28 * smash) * on, 0, 0);
+    p.body.position.y = BODY_Y + (hop - 0.12 * smash) * on; p.body.position.z = 0.22 * smash * on;
+    p.legL.rotation.set(-0.7 * smash * on, 0, 0.12); p.legR.rotation.set(0.45 * smash * on, 0, -0.12);
   } else if (pose === 'heavyWindup') { // os dois braços para o alto
     const k2 = smooth01(progress);
     p.armR.rotation.set(-2.9 * k2, 0, -0.25 * k2); p.armL.rotation.set(-2.9 * k2, 0, 0.25 * k2);
@@ -772,26 +821,41 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.body.position.y = BODY_Y - 0.5 * k2; p.body.rotation.set(0.5 * k2, 0, 0);
     p.armR.rotation.set(-0.6 * k2, 0, -0.6 * k2); p.armL.rotation.set(-0.6 * k2, 0, 0.6 * k2);
     p.legL.rotation.set(-1.0 * k2, 0, 0); p.legR.rotation.set(0.6 * k2, 0, 0);
-  } else if (pose === 'slashR') { // corte horizontal da direita para a esquerda, com passo à frente
-    const a = smooth01(progress), sw = Math.sin(Math.min(1, progress) * Math.PI);
-    p.armR.rotation.set(-1.45, -1.3 + 2.4 * a, -0.4 + 0.3 * sw); p.armL.rotation.set(-0.6 + 0.3 * sw, 0, 0.5 + 0.3 * a);
-    p.body.rotation.set(0.1 + 0.1 * sw, 0.6 - 1.3 * a, -0.08 * sw); p.body.position.z = 0.12 * sw; p.body.position.y = BODY_Y - 0.08 * sw;
-    p.legL.rotation.set(-0.5 * sw - 0.1, 0, 0.05); p.legR.rotation.set(0.35, 0, -0.05);
-  } else if (pose === 'slashL') { // revés da esquerda para a direita
-    const a = smooth01(progress), sw = Math.sin(Math.min(1, progress) * Math.PI);
-    p.armR.rotation.set(-1.35, 1.1 - 2.3 * a, -0.2); p.armL.rotation.set(-0.4, 0, 0.45 + 0.3 * sw);
-    p.body.rotation.set(0.1 + 0.1 * sw, -0.65 + 1.3 * a, 0.08 * sw); p.body.position.z = 0.12 * sw; p.body.position.y = BODY_Y - 0.08 * sw;
-    p.legL.rotation.set(0.35, 0, 0.05); p.legR.rotation.set(-0.5 * sw - 0.1, 0, -0.05);
-  } else if (pose === 'thrust') { // estocada com avanço
-    const a = Math.sin(Math.min(1, progress) * Math.PI);
-    p.armR.rotation.set(-1.6, 0, -0.1); p.armL.rotation.set(0.5 * a, 0, 0.3);
-    p.body.position.z = 0.35 * a; p.body.rotation.set(0.35 * a, -0.25 * a, 0);
-    p.legL.rotation.set(-0.7 * a, 0, 0); p.legR.rotation.set(0.5 * a, 0, 0);
-  } else if (pose === 'uppercut') { // golpe de baixo para cima
-    const a = smooth01(progress);
-    p.armR.rotation.set(0.6 - 3.0 * a, 0, -0.25); p.armL.rotation.set(-0.5, 0, 0.4);
-    p.body.position.y = BODY_Y - 0.15 + 0.3 * a; p.body.rotation.set(0.3 - 0.5 * a, -0.2, 0);
-    p.legL.rotation.set(-0.3 * (1 - a), 0, 0); p.legR.rotation.set(0.3 * (1 - a), 0, 0);
+  } else if (pose === 'slashR' || pose === 'slashL') { // corte horizontal: braço armado do lado → varre na frente com o tronco e um passo → acompanha → volta
+    // slashR: de fora (direita) para dentro; slashL: revés, do outro lado do peito para fora. O braço reto é a
+    // lâmina; o rotation.z dele (com o braço deitado) é que varre na horizontal.
+    const u = Math.min(1, progress), d = pose === 'slashR' ? 1 : -1;
+    const ant = smooth01(u / 0.2), cut = easeOut3((u - 0.2) / 0.24), rec = smooth01((u - 0.62) / 0.38), on = 1 - rec;
+    const xA = d > 0 ? -1.9 : -1.4, zA = -1.2 * d, zB = 1.15 * d;
+    const ax = lerp(lerp(-0.4, xA, ant), -1.45, cut), az = lerp(lerp(-0.2, zA, ant), zB, cut);
+    p.armR.rotation.set(ax * on - 0.35 * rec, 0, az * on - 0.2 * rec);
+    const step = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.6)) * Math.PI);
+    p.armL.rotation.set((-0.5 - 0.3 * step) * on - 0.3 * rec, 0, (0.5 + 0.4 * step) * on + 0.2 * rec);
+    p.body.rotation.set((0.06 + 0.14 * step) * on, lerp(-0.55 * d * ant, 0.5 * d, cut) * on, -0.08 * step * d * on);
+    p.body.position.z = 0.2 * step; p.body.position.y = BODY_Y - 0.08 * step;
+    const front = d > 0 ? p.legL : p.legR, rear = d > 0 ? p.legR : p.legL;
+    front.rotation.set(-0.6 * step - 0.05, 0, 0.06 * d); rear.rotation.set(0.42 * step, 0, -0.06 * d);
+  } else if (pose === 'thrust' || pose === 'lunge') { // estocada / INVESTIDA: recolhe o braço → dispara à frente com avanço → (investida segura esticado) → recolhe
+    const lunge = pose === 'lunge', u = Math.min(1, progress);
+    const ant = lunge ? 0 : smooth01(u / 0.22), hit = lunge ? easeOut3(u / 0.14) : easeOut3((u - 0.22) / 0.2);
+    const rec = smooth01((u - (lunge ? 0.66 : 0.6)) / (lunge ? 0.34 : 0.4)), on = 1 - rec, ext = hit * on, k = lunge ? 1.25 : 1;
+    p.armR.rotation.set(lerp(lerp(-0.4, -0.55, ant), -1.6, hit) * on - 0.35 * rec, 0, lerp(-0.35 * ant, 0.05, hit) * on - 0.1 * rec);
+    p.armL.rotation.set((0.25 + 0.45 * ext) * on, 0, (0.35 + 0.25 * ext) * on);
+    p.body.position.z = (-0.08 * ant * (1 - hit) + 0.4 * ext) * k; p.body.position.y = BODY_Y - 0.12 * ext * k;
+    p.body.rotation.set(-0.06 * ant * (1 - hit) + 0.24 * ext * k, (-0.4 * ant * (1 - hit) + 0.2 * ext), 0);
+    p.legL.rotation.set(-0.85 * ext * k, 0, 0.05); p.legR.rotation.set(0.6 * ext * k, 0, -0.05);
+  } else if (pose === 'lungeCharge') { // preparando a investida: base baixa, braço recolhido do lado, tronco torcido, tremendo
+    const k2 = smooth01(progress), tr = Math.sin(ph * 31) * (0.01 + 0.03 * (progress >= 1 ? 1 : 0)) * k2;
+    p.armR.rotation.set(-0.55 * k2 - 0.35 * (1 - k2) + tr, 0, -0.4 * k2);
+    p.armL.rotation.set(-0.6 * k2, 0, 0.5 * k2);
+    p.body.rotation.set(-0.05 * k2, -0.5 * k2 + tr, 0); p.body.position.y = BODY_Y - 0.16 * k2; p.body.position.z = -0.06 * k2;
+    p.legL.rotation.set(-0.55 * k2, 0, 0.14 * k2); p.legR.rotation.set(0.45 * k2, 0, -0.14 * k2);
+  } else if (pose === 'uppercut') { // de baixo para cima: agacha e enrola → explode para cima → volta
+    const u = Math.min(1, progress), low = smooth01(u / 0.25), up = easeOut3((u - 0.22) / 0.26), rec = smooth01((u - 0.62) / 0.38), on = 1 - rec;
+    p.armR.rotation.set((0.55 * low * (1 - up) - 2.7 * up) * on - 0.35 * rec, 0.15 * on, -0.3 * on);
+    p.armL.rotation.set(-0.5 * on, 0, (0.4 + 0.3 * up) * on);
+    p.body.position.y = BODY_Y - 0.22 * low * (1 - up) + 0.12 * up * on; p.body.rotation.set((0.35 * low * (1 - up) - 0.3 * up) * on, (0.3 * low * (1 - up) - 0.25 * up) * on, 0);
+    p.legL.rotation.set(-0.45 * low * (1 - up) * on, 0, 0.08); p.legR.rotation.set(0.35 * low * (1 - up) * on, 0, -0.08);
   } else if (pose === 'spin') { // giro de 360° (golpe final)
     const a = smooth01(progress);
     p.armR.rotation.set(-1.5, 0, -1.2); p.armL.rotation.set(-1.5, 0, 1.2);
@@ -813,6 +877,13 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.armR.rotation.set(-1.6 - 0.5 * sweep, -1.1 * sweep + 0.6 * (1 - sweep), -0.3 - 1.0 * sweep); p.armL.rotation.set(-1.2 + 0.4 * sweep, 0.5, 0.7 + 0.3 * sweep);
     p.body.rotation.set(-0.12 * sweep + 0.2 * lean, 0.6 * sweep, 0.1 * sweep); p.body.position.z = -0.12 * sweep + 0.1 * lean;
     p.legL.rotation.set(-0.4 * lean, 0, 0.12); p.legR.rotation.set(0.35 * (sweep + lean) * 0.6, 0, -0.12);
+  } else if (pose === 'pistolL') { // pistola de pederneira na mão esquerda: estica o braço, atira (tranco) e abaixa
+    const u = Math.min(1, progress), up = u < 0.23 ? smooth01(u / 0.23) : u < 0.62 ? 1 : 1 - smooth01((u - 0.62) / 0.38);
+    const kk = u > 0.23 ? Math.exp(-(u - 0.23) * 18) : 0;
+    p.armL.rotation.set(-1.55 * up - kk * 0.55 - (ud.aimPitch || 0) * up, -0.12 * up, 0.08);
+    p.armR.rotation.set(-0.45, 0.25, -0.5 * up - 0.1);
+    p.body.rotation.set(-0.06 * kk, 0, 0); p.body.position.z = -0.06 * kk;
+    p.legL.rotation.x *= 0.5; p.legR.rotation.x *= 0.5;
   } else if (pose === 'roll') { // cambalhota (esquiva para frente/trás)
     const a = smooth01(progress), dir = ud.rollDir || 1;
     p.body.rotation.set(dir * a * Math.PI * 2, 0, 0);
@@ -824,6 +895,12 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.body.rotation.set(0.15 * a, 0, -0.55 * a * sd); p.body.position.y = BODY_Y - 0.35 * a;
     p.legL.rotation.set(0, 0, 0.5 * a); p.legR.rotation.set(0, 0, -0.5 * a);
     p.armR.rotation.set(-0.8, 0, -1.0 * a); p.armL.rotation.set(-0.8, 0, 1.0 * a);
+  } else if (pose === 'slide') { // deslize: tronco deitado para trás, perna da frente esticada, mão de apoio no chão
+    const k2 = smooth01(progress), arm = armed === 'melee' || armed === 'tool';
+    p.body.rotation.set(-0.8 * k2, 0.25 * k2, 0); p.body.position.y = BODY_Y - 0.58 * k2; p.body.position.z = 0.12 * k2;
+    p.legL.rotation.set(-1.45 * k2, 0, 0.12 * k2); p.legR.rotation.set(-0.55 * k2, 0, -0.18 * k2);
+    p.armL.rotation.set(0.35 * k2, 0, 1.0 * k2);
+    p.armR.rotation.set(arm ? -1.1 * k2 : -0.6 * k2, 0.2, arm ? -0.35 : -0.6 * k2);
   } else if (pose === 'crawl') { // caído: deitado de bruços, se arrastando
     const cw = Math.sin(ud.phase * 1.6), mv = Math.min(1, speed / 0.8);
     p.body.rotation.set(1.45, 0, cw * 0.08 * mv); p.body.position.y = 0.55; p.body.position.z = -0.6;
@@ -869,6 +946,15 @@ function poseTargets(pill, speed, dt, pose, progress) {
       p.armL.rotation.set(-0.55 + sc * 0.25, sc * 0.4, 0.95); p.armR.rotation.set(-0.55 - sc * 0.25, -sc * 0.4, -0.95);
       p.legL.rotation.set(Math.sin(ph * 1.6) * 0.6, 0, 0.1); p.legR.rotation.set(-Math.sin(ph * 1.6) * 0.6, 0, -0.1);
     }
+  }
+  // ---------- agachar (ud.crouch 0..1, mola com um leve "quique"; ud.crouchV = velocidade da mola) ----------
+  const cr = clamp(ud.crouch || 0, 0, 1.15);
+  if (cr > 0.005 && !CROUCH_SKIP.includes(pose)) {
+    const cw = Math.min(1, cr), mvk = Math.min(1, speed / 2.2), st = Math.sin(ph) * 0.28 * mvk;
+    const mix = (r, x, z) => { r.x += (x - r.x) * cw; r.z += (z - r.z) * cw; r.y *= 1 - cw; };
+    mix(p.legL.rotation, -1.0 + st, 0.12); mix(p.legR.rotation, 0.85 - st, -0.12); // um joelho à frente, o outro atrás
+    p.body.position.y -= 0.36 * cr; p.body.rotation.x += 0.2 * cw - (ud.crouchV || 0) * 0.04; // inclina para a frente (e balança ao descer/subir)
+    if (pose === 'walk') { p.armL.rotation.x = p.armL.rotation.x * (1 - 0.5 * cw) - 0.35 * cw; p.armR.rotation.x = p.armR.rotation.x * (1 - 0.5 * cw) - 0.35 * cw; }
   }
   // ---------- camadas por cima: tranco de dano e "amassada" ao aterrissar ----------
   const hurt = ud.hurt || 0;

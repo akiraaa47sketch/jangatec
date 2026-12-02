@@ -19,21 +19,39 @@ import { makeWarship, drawShipHp, shipHalfWidth, SHIP } from '../world/navalmode
 import { PIECES } from '../boat/pieces.js';
 import { keyOf } from '../core/keybinds.js';
 import { sfx } from '../core/sfx.js';
+import { CREW } from './enemies.js';
 
 export const NAVAL = {
-  first: [150, 300],          // s (com canhão instalado e mar cheio) até a 1ª batalha
-  interval: [380, 650],       // s entre batalhas
+  first: [90, 180],           // s (com canhão instalado e mar cheio) até a 1ª batalha
+  interval: [220, 380],       // s entre batalhas
   muzzle: 44,                 // m/s
   gravity: 9.8,
   reload: 7,                  // s entre disparos do jogador (balas infinitas)
   dmg: { ship: 24, piece: 42, splashR: 2.4, player: 30 },
   ship: { hp: [110, 140, 170, 200, 240], orbit: [40, 58], fireCd: [3.6, 5.6], spread: [0.085, 0.05], range: 120 },
   maxDuration: 330,           // depois disso os navios restantes fogem
+  crewSink: 12,               // s até o navio afundar depois que a tripulação inteira morre
 };
-export const GHOST = { hpMult: 1.9, ballMult: 0.35 }; // navio-fantasma: mais vida, tiro bem mais fraco
+// Abordagem pelo JOGADOR: da jangada, olhando para um navio a até `range` m, [E] lança o gancho e você
+// atravessa pela corda até o convés. Lá: mate a tripulação (o navio afunda sozinho) ou acenda o
+// BARRIL DE PÓLVORA da proa — `fuse` s depois ele explode e o navio vai a pique. [E] na amurada volta.
+export const BOARD = { range: 60, minDist: 6, speed: 17, fuse: 6, blastR: 9, blastDmg: 75, keg: { x: 0, z: 5.3 } };
+export const GHOST = { hpMult: 1.9, ballMult: 0.35 };
+// OS TWINS (fim de jogo, a caminho do abrigo): dois navios lendários que tentam CERCAR a jangada —
+// cada um vai para um lado oposto dela e, quando os dois estão em posição, disparam bordadas juntos.
+// De tempos em tempos escolhem um novo par de posições (girado de 50°–110°) e, enquanto navegam até
+// lá, bombardeiam com MORTEIRO. Nada de ficar rodando em volta: as posições ficam paradas em relação
+// ao mundo até a próxima troca (ou até a jangada fugir para longe).
+export const TWINS = {
+  hp: 560, R: 36, slotTol: 9, hold: [20, 30], volley: [6, 8.5], mortar: [6.5, 9], enragedMul: 0.6,
+  names: ['TWIN RUBRO', 'TWIN ABISSAL'], sail: [0xa3161a, 0x0f5a6a], glow: [0xff5a2a, 0x3affe0],
+}; // navio-fantasma: mais vida, tiro bem mais fraco
 // Torreta-arpão: dispara um arpão com corda (mais reto e rápido que uma bala), crava no alvo e fisga caixotes.
 export const HOOK_TURRET = { speed: 46, range: 42, gravity: 4.9, dmg: 40, creatureMul: 1.5, shipDmg: 14 };
-export const PIECE_HP = { piso: 240, plataforma: 240, tabua: 70, bloco: 130, rampa: 110, escada: 100, parede: 120, suporte: 60, chapa: 230, canhao: 160, gancho: 140, parede_plastico: 35, parede_ferro: 330 };
+// tipos de canhão: o improvisado (galão d'água) e o de FERRO (meio do jogo) — recarga, força da bala e velocidade
+export const CANNON_TYPES = { canhao: { reload: 7, mult: 1, speed: 44 }, canhao_ferro: { reload: 4.5, mult: 1.9, speed: 52 } };
+const isCannon = (t) => t === 'canhao' || t === 'canhao_ferro';
+export const PIECE_HP = { canhao_ferro: 280, piso: 240, plataforma: 240, tabua: 70, bloco: 130, rampa: 110, escada: 100, parede: 120, suporte: 60, chapa: 230, canhao: 160, gancho: 140, parede_plastico: 35, parede_ferro: 330 };
 const between = ([a, b]) => a + Math.random() * (b - a);
 const CHAR = new THREE.Color(0x2a1d14);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -94,6 +112,9 @@ export class Naval {
     this.flames = new Particles(s, { color: 0xff8a2a, additive: true, max: 500 });
     this.smoke = new Particles(s, { color: 0x3a3634, max: 600, opacity: 0.55 });
     this.splash = new Particles(s, { color: 0xeaf6ff, max: 700, opacity: 0.9 });
+    this.splinters = new Particles(s, { color: 0x6e4a2a, max: 500, opacity: 1 }); // lascas de madeira do casco
+    this.planks = []; // tábuas arrancadas que voam e caem na água
+    this.foam = [];   // anéis de espuma dos impactos na água
     this.ballGeo = new THREE.SphereGeometry(0.17, 12, 8);
     this.ballMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1d, metalness: 0.6, roughness: 0.4 });
     // trajetória prevista (pontilhada) + anel no ponto de impacto
@@ -107,10 +128,10 @@ export class Naval {
   }
 
   // ---------- canhões na jangada ----------
-  get cannons() { return [...this.G.boat.pieces.values()].filter((p) => p.type === 'canhao'); }
-  get turrets() { return [...this.G.boat.pieces.values()].filter((p) => p.type === 'canhao' || p.type === 'gancho'); }
+  get cannons() { return [...this.G.boat.pieces.values()].filter((p) => isCannon(p.type)); }
+  get turrets() { return [...this.G.boat.pieces.values()].filter((p) => isCannon(p.type) || p.type === 'gancho'); }
   maxHp(piece) {
-    if (piece.type === 'canhao') return PIECE_HP.canhao;
+    if (isCannon(piece.type)) return PIECE_HP[piece.type];
     const size = piece.physSize || (PIECES[piece.type] && PIECES[piece.type].size) || [1, 1, 1];
     const base = PIECE_HP[piece.type] || 90;
     const wall = String(piece.type).startsWith('parede') || piece.type === 'escada'; // paredes: conta a face (largura × altura)
@@ -132,7 +153,7 @@ export class Naval {
   }
 
   install(kind = 'canhao') {
-    const G = this.G, spot = this.canInstallHere(kind), nome = kind === 'gancho' ? 'a torreta-gancho' : 'o canhão';
+    const G = this.G, spot = this.canInstallHere(kind), nome = kind === 'gancho' ? 'a torreta-gancho' : kind === 'canhao_ferro' ? 'o canhão de ferro' : 'o canhão';
     if (!spot) { G.hud.msg(`Não dá para instalar ${nome} aqui`); return; }
     const p = G.player.body.pos;
     const piece = {
@@ -142,7 +163,7 @@ export class Naval {
     G.survival.inv[kind]--;
     G.boat.addPiece(piece);
     G.net.send({ t: 'add', piece });
-    G.hud.msg(kind === 'gancho' ? `Torreta-gancho instalada! [${keyOf('interact')}] nela para usar — fisga caixotes, aliados e inimigos` : `Canhão instalado! [${keyOf('interact')}] nele para usar`);
+    G.hud.msg(kind === 'gancho' ? `Torreta-gancho instalada! [${keyOf('interact')}] nela para usar — fisga caixotes, aliados e inimigos` : `${kind === 'canhao_ferro' ? 'Canhão de ferro' : 'Canhão'} instalado! [${keyOf('interact')}] nele para usar`);
   }
 
   man(piece) {
@@ -210,14 +231,15 @@ export class Naval {
     if (!piece) return;
     if (piece.type === 'gancho') { this.fireHook(piece); return; }
     if (this.reload > 0) return;
-    this.reload = NAVAL.reload;
+    const CT = CANNON_TYPES[piece.type] || CANNON_TYPES.canhao;
+    this.reload = this.reloadMax = CT.reload;
     const o = new THREE.Vector3(), v = new THREE.Vector3();
-    this._muzzle(piece, o, v);
-    this.spawnBall(o, v, 'p');
+    this._muzzle(piece, o, v, CT.speed);
+    this.spawnBall(o, v, 'p', CT.mult);
     this.balls[this.balls.length - 1].mine = true; // só quem atirou conta o dano nas torres
     const c = this._nodes(piece); if (c) c.recoil = 1;
     const r = (x) => Math.round(x * 100) / 100;
-    G.net.send({ t: 'naval', k: 'fire', o: o.toArray().map(r), v: v.toArray().map(r), by: 'p', id: piece.id });
+    G.net.send({ t: 'naval', k: 'fire', o: o.toArray().map(r), v: v.toArray().map(r), by: 'p', id: piece.id, gm: CT.mult });
   }
 
   // há algo que o arpão acerte perto de p? (caixote boiando, inimigo/criatura, navio)
@@ -248,7 +270,16 @@ export class Naval {
         const a = Math.random() * 6.28, s = Math.random();
         this.splash.emit(point.x, point.y, point.z, Math.cos(a) * 2.2 * s, 6 + Math.random() * 7, Math.sin(a) * 2.2 * s, 1.1 + Math.random() * 0.5, 0.55 + Math.random() * 0.5, 14);
       }
+      // coluna d'água alta no meio + borrifo baixo em coroa + anel de espuma que se espalha
+      for (let i = 0; i < 14; i++) this.splash.emit(point.x + (Math.random() - 0.5) * 0.4, point.y, point.z + (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.6, 11 + Math.random() * 6, (Math.random() - 0.5) * 0.6, 1.5, 0.9, 12);
+      for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28; this.splash.emit(point.x, point.y + 0.1, point.z, Math.cos(a) * 4.5, 1.5 + Math.random(), Math.sin(a) * 4.5, 0.7, 0.45, 8); }
+      this._foamRing(point, b.by === 's' ? 1 : 1.3);
+      if (b.by === 's' && G.camera.position.distanceTo(point) < 14) G.events.shake = Math.max(G.events.shake, 0.18); // quase te acertou
       return;
+    }
+    if (kind === 'ship' && target) {
+      this._shipReact(target, point, b);
+      if (b.by === 'p' && b.mine && G.melee) G.melee.num({ x: point.x, y: point.y - 1, z: point.z }, Math.round(NAVAL.dmg.ship * (b.mult || 1)), '#ffb347', target.twin ? TWINS.names[target.twin - 1] : null); // número de dano no seu acerto
     }
     this.boom.spawn(point, kind === 'ship' ? 1.3 : 0.9);
     sfx.explosion(point, kind === 'ship' ? 1.2 : 0.9);
@@ -266,8 +297,73 @@ export class Naval {
     // torres de sucata: quem atirou avisa a sala (acerto direto ou estilhaços por perto)
     if ((kind === 'tower' || kind === 'ground') && b.by === 'p' && b.mine && G.siege) G.siege.cannonImpact(point, b.vel, kind === 'tower' ? target : null);
     if (!this._isHost()) return;
-    if (kind === 'ship') this._damageShip(target, NAVAL.dmg.ship * (0.85 + Math.random() * 0.3), point);
+    if (kind === 'ship') this._damageShip(target, NAVAL.dmg.ship * (b.by !== 's' ? b.mult || 1 : 1) * (0.85 + Math.random() * 0.3), point);
     else if (kind === 'raft') this._damageRaftAt(point, target, b.mult || 1);
+  }
+
+  // Navio atingido (visual em todos os clientes): aderna para longe do impacto e balança de volta,
+  // afunda um pouco com o tranco, solta lascas e tábuas, e a tripulação perto do impacto é atingida.
+  _shipReact(s, point, b) {
+    const G = this.G, [lx, lz] = rot(point.x - s.x, point.z - s.z, -s.yaw), side = lx >= 0 ? 1 : -1;
+    const high = clamp((point.y - s.y - SHIP.keel) / (SHIP.deck - SHIP.keel), 0.3, 1.2);
+    s.hrv += side * 1.5 * high; s.hpv += clamp(-lz / 9, -1, 1) * 0.9; s.dipv -= 1.4;
+    const v = b.vel || _w.set(0, 0, 0), sp = Math.hypot(v.x, v.z) || 1;
+    s.push.x += v.x / sp * 1.6; s.push.z += v.z / sp * 1.6; // empurrão na direção do tiro
+    for (let i = 0; i < 34; i++) {
+      const a = Math.random() * 6.28, r2 = 2 + Math.random() * 5;
+      this.splinters.emit(point.x, point.y, point.z, Math.cos(a) * r2 + v.x / sp * 3, 2 + Math.random() * 6, Math.sin(a) * r2 + v.z / sp * 3, 0.9 + Math.random() * 0.6, 0.16 + Math.random() * 0.2, 14);
+    }
+    for (let i = 0; i < 3 + ((Math.random() * 3) | 0); i++) this._plank(point, v, sp);
+    if (G.camera.position.distanceTo(point) < 60) sfx.kick(point);
+    // tripulação no convés perto do impacto (host aplica; réplicas recebem o dano pela rede)
+    if (this._isHost()) for (const e of G.enemies.list) {
+      if (e.ship !== s || e.state === 'dead') continue;
+      const d = Math.hypot(e.body.pos.x - point.x, e.body.pos.y + 0.9 - point.y, e.body.pos.z - point.z);
+      if (d < 4.5) { G.enemies.damage(e, Math.round(55 * (1 - d / 4.5) + 10)); if (G.melee) G.melee.say(e.body.pos, 'BOOM!', '#ffb060'); }
+    }
+  }
+  _plank(point, v, sp) {
+    if (this.planks.length > 40) { const old = this.planks.shift(); this.G.scene.remove(old.mesh); }
+    if (!this._plankGeo) { this._plankGeo = new THREE.BoxGeometry(0.9, 0.06, 0.22); this._plankMat = new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.9 }); }
+    const m = new THREE.Mesh(this._plankGeo, this._plankMat);
+    m.position.copy(point); m.scale.set(0.5 + Math.random(), 1, 0.6 + Math.random() * 0.8);
+    this.G.scene.add(m);
+    const a = Math.random() * 6.28, r2 = 1.5 + Math.random() * 4;
+    this.planks.push({ mesh: m, v: new THREE.Vector3(Math.cos(a) * r2 + v.x / sp * 4, 4 + Math.random() * 6, Math.sin(a) * r2 + v.z / sp * 4),
+      w: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14), floatT: 0 });
+  }
+  _updatePlanks(dt) {
+    const t = this.t || 0;
+    for (let i = this.planks.length - 1; i >= 0; i--) {
+      const p = this.planks[i], m = p.mesh;
+      if (p.floatT > 0) { // boiando: balança nas ondas e some depois de um tempo
+        p.floatT += dt; m.position.y = waveHeight(m.position.x, m.position.z, t) + 0.02;
+        if (p.floatT > 14) { this.G.scene.remove(m); this.planks.splice(i, 1); }
+        continue;
+      }
+      p.v.y -= 9.8 * dt; m.position.addScaledVector(p.v, dt);
+      m.rotation.x += p.w.x * dt; m.rotation.y += p.w.y * dt; m.rotation.z += p.w.z * dt;
+      if (m.position.y < waveHeight(m.position.x, m.position.z, t)) {
+        p.floatT = 0.01; m.rotation.set(0, m.rotation.y, 0);
+        this.splash.emit(m.position.x, m.position.y, m.position.z, 0, 2.5, 0, 0.6, 0.4, 10);
+      }
+    }
+  }
+
+  _foamRing(p, size = 1) {
+    if (!this._ringGeo) this._ringGeo = new THREE.RingGeometry(0.7, 1, 40).rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(this._ringGeo, new THREE.MeshBasicMaterial({ color: 0xf2fbff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(p.x, p.y + 0.05, p.z); m.userData.noShadow = true; this.G.scene.add(m);
+    this.foam.push({ m, t: 0, size });
+    if (this.foam.length > 24) { const o = this.foam.shift(); this.G.scene.remove(o.m); o.m.material.dispose(); }
+  }
+  _updateFoam(dt) {
+    for (let i = this.foam.length - 1; i >= 0; i--) {
+      const f = this.foam[i]; f.t += dt;
+      const u = f.t / 2.4; if (u >= 1) { this.G.scene.remove(f.m); f.m.material.dispose(); this.foam.splice(i, 1); continue; }
+      f.m.scale.setScalar(f.size * (1 + u * 5)); f.m.material.opacity = 0.75 * (1 - u) * (1 - u);
+      f.m.position.y = waveHeight(f.m.position.x, f.m.position.z, this.t || 0) + 0.05;
+    }
   }
 
   _removeBall(b) {
@@ -291,9 +387,11 @@ export class Naval {
     if (Math.hypot(lx, lz) > boat.set.radius + 1 || ly < -1.4 || ly > 6.5) return null;
     let best = null;
     for (const piece of boat.pieces.values()) {
-      const c = piece.col; if (!c) continue;
-      const [px, pz] = rot(lx - c.x, lz - c.z, -(c.yaw || 0));
-      if (Math.abs(px) < c.hx + 0.22 && Math.abs(ly - c.y) < c.hy + 0.22 && Math.abs(pz) < c.hz + 0.22) { best = piece; break; }
+      for (const c of piece.cols || (piece.col ? [piece.col] : [])) {
+        const [px, pz] = rot(lx - c.x, lz - c.z, -(c.yaw || 0));
+        if (Math.abs(px) < c.hx + 0.22 && Math.abs(ly - c.y) < c.hy + 0.22 && Math.abs(pz) < c.hz + 0.22) { best = piece; break; }
+      }
+      if (best) break;
     }
     // barris flutuadores / casco: conta como acerto na peça mais próxima
     if (!best && ly < 0.2 && Math.hypot(lx, lz) < boat.set.radius * 0.9) {
@@ -363,9 +461,11 @@ export class Naval {
       const obj = piece.physObj;
       G.build.tryRemoveWelded(id); // vira destroço solto (avisando a sala)
       if (obj.body) { obj.body.velocity.set((Math.random() - 0.5) * 4, 4, (Math.random() - 0.5) * 4); obj.body.angularVelocity.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); }
+      G.build.splitOrphans(); // o que ficou sem ligação com a jangada se solta junto (fatia inteira)
     } else {
       G.boat.removePiece(id);
       G.net.send({ t: 'remove', id });
+      G.build.splitOrphans();
     }
     this.G.hud.msg('Uma peça da jangada foi destruída!');
     this.boom.spawn(wp, 0.7);
@@ -407,7 +507,12 @@ export class Naval {
       speed: 0, fireCd: between(NAVAL.ship.fireCd) + 3, roll: 0, pitch: 0, fires: [], scorch: 0,
       net: { x: st.x, z: st.z, yaw: st.yaw }, diff: st.diff || 0, retreat: false,
       boarder: !!st.b, boardT: 0, ghost: !!st.g,
+      hr: 0, hrv: 0, hpt: 0, hpv: 0, dip: 0, dipv: 0, evadeT: 0, push: { x: 0, z: 0 }, // reação aos acertos
+      twin: st.tw || 0,
     };
+    if (s.twin) this._twinLook(s);
+    // navio de canhão: a tripulação de verdade (inimigos) fica no convés — some a de enfeite
+    if (!s.boarder && !s.twin) { s.gunned = true; for (const c of s.data.crew) c.visible = false; }
     if (s.ghost) { // navio-fantasma: casco translúcido esverdeado, velas rasgadas brilhando
       mesh.traverse((o) => {
         if (!o.isMesh || o.isSprite || !o.material || !o.material.color) return;
@@ -418,10 +523,139 @@ export class Naval {
       });
     }
     drawShipHp(s.data, s.hp / s.max);
+    this._buildShipBody(s);
     this.ships.set(s.id, s);
     return s;
   }
+  // Corpo sólido do navio (todos os clientes): casco, convés andável, castelo de popa, amuradas com
+  // vão no meio, mastros, escadas de corda nos costados e a prancha de abordagem (ligada pelo host).
+  // É um conjunto de colisores que acompanha o navio (como a jangada): quem está em cima vai junto.
+  _buildShipBody(s) {
+    const { L, W, deck, keel } = SHIP, hw = W / 2;
+    const box = (x, y, z, hx, hy, hz) => ({ type: 'box', x, y, z, hx, hy, hz, yaw: 0 });
+    const items = [
+      box(0, (deck + keel) / 2, -1.5, hw * 0.93, (deck - keel) / 2, 7.5),         // casco/convés
+      box(0, (deck + keel) / 2, 7, hw * 0.45, (deck - keel) / 2, 1.6),            // proa
+      box(0, deck + 0.9, -L / 2 + 2.2, W * 0.45, 0.9, 2.2),                       // castelo de popa
+      { type: 'cyl', x: 0, y: deck + 6, z: 2.6, hx: 0.28, hy: 6, hz: 0.28 },
+      { type: 'cyl', x: 0, y: deck + 5, z: -3.6, hx: 0.28, hy: 5, hz: 0.28 },
+    ];
+    for (const sd of [-1, 1]) { // amuradas (vão de z -2,2 a 2,2 para a prancha e as escadas)
+      items.push(box(sd * (hw - 0.12), deck + 0.36, -4.6, 0.09, 0.36, 2.4));
+      items.push(box(sd * (hw - 0.12), deck + 0.36, 4.1, 0.09, 0.36, 1.9));
+    }
+    s.plankItem = { type: 'ramp', x: 0, y: deck - 1.1, z: 0, hx: 0.6, hy: 1.1, hz: 1.7, yaw: 0, noLos: true };
+    s.set = { x: s.x, z: s.z, y: s.y, yaw: s.yaw, radius: 11, items, ship: s };
+    this.G.colliders.addSet(s.set);
+    // escadas de corda (uma em cada costado) — sobem até da água
+    s.ladders = [-1, 1].map((sd) => ({ sd, x: sd * (shipHalfWidth(1.6) + 0.32), z: 1.6 }));
+    const rope = new THREE.MeshStandardMaterial({ color: 0x8a6e45, roughness: 1 });
+    for (const L2 of s.ladders) {
+      const g = new THREE.Group(), h = deck - keel + 0.6;
+      for (const dz of [-0.24, 0.24]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, h, 5), rope); r.position.set(0, 0, dz); g.add(r); }
+      for (let y = -h / 2 + 0.2; y < h / 2; y += 0.36) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 5), rope); st.rotation.x = Math.PI / 2; st.position.y = y; g.add(st); }
+      g.position.set(L2.x, keel + h / 2 - 0.3, L2.z); s.mesh.add(g);
+    }
+    // prancha (aparece quando o navio de abordagem encosta de lado)
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.1, 1.15), new THREE.MeshStandardMaterial({ color: 0x6b4b2c, roughness: 0.95 }));
+    plank.visible = false; s.mesh.add(plank); s.plankMesh = plank; s.plank = 0;
+    // "ilha" do convés para a tripulação lutar quando alguém invade o navio
+    s.deckIsl = { id: `${s.id}-deck`, x: s.x, z: s.z, R: 9.6, rooms: [], enemies: [], minY: s.y - 4, set: s.set, diff: s.diff || 0 };
+    s.deckZone = { x: s.x, z: s.z, yaw: s.yaw, hw: hw - 0.55, hd: L / 2 - 1.3 };
+    if (!s.twin) { // barril de pólvora na proa (abordagem: acender e fugir)
+      const keg = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.9 }), band = new THREE.MeshStandardMaterial({ color: 0x9a1b16, roughness: 0.6 });
+      for (const [x, z, sc] of [[-0.35, 0, 1], [0.35, 0.05, 1], [0, -0.45, 0.85]]) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * sc, 0.3 * sc, 0.7 * sc, 14), wood); b.position.set(x, 0.35 * sc, z);
+        const r = new THREE.Mesh(new THREE.CylinderGeometry(0.315 * sc, 0.315 * sc, 0.09, 14), band); r.position.y = 0.35 * sc; b.add(r.clone()); r.position.y = 0; b.add(r);
+        keg.add(b);
+      }
+      keg.position.set(BOARD.keg.x, deck, BOARD.keg.z); s.mesh.add(keg); s.kegMesh = keg;
+      items.push(box(BOARD.keg.x, deck + 0.35, BOARD.keg.z - 0.15, 0.7, 0.35, 0.55));
+    }
+    s.prev = null;
+  }
+  // visual dos Twins: velas tingidas brilhando, casco escurecido com friso, lanternas acesas e nome
+  _twinLook(s) {
+    const k = s.twin - 1, sail = new THREE.Color(TWINS.sail[k]), glow = new THREE.Color(TWINS.glow[k]);
+    for (const sl of s.data.sails) { sl.material = sl.material.clone(); sl.material.color.copy(sail); sl.material.emissive = glow.clone(); sl.material.emissiveIntensity = 0.35; }
+    s.mesh.traverse((o) => { if (o.isMesh && o.material && o.material.color && !s.data.sails.includes(o) && o.material.map && !o.isSprite) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.55); } });
+    for (const z of [-8.8, 8.2]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 3 })); l.position.set(0, SHIP.deck + 2.2, z); s.mesh.add(l); }
+    for (const sd of [-1, 1]) { const trim = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, SHIP.L * 0.8), new THREE.MeshStandardMaterial({ color: 0xd8b04a, metalness: 0.8, roughness: 0.3, emissive: glow, emissiveIntensity: 0.4 })); trim.position.set(sd * (SHIP.W / 2 + 0.02), SHIP.deck - 0.2, -0.5); s.mesh.add(trim); }
+  }
+  _setPlank(s, sd) {
+    if (s.plank === sd) return;
+    s.plank = sd;
+    const items = s.set.items, i = items.indexOf(s.plankItem);
+    if (!sd) { if (i >= 0) items.splice(i, 1); s.plankMesh.visible = false; return; }
+    const ox = sd * (shipHalfWidth(0) + 1.7);
+    Object.assign(s.plankItem, { x: ox, yaw: -sd * Math.PI / 2 }); // sobe para dentro do navio
+    if (i < 0) items.push(s.plankItem);
+    s.plankMesh.position.set(ox, SHIP.deck - 1.1, 0); s.plankMesh.rotation.set(0, 0, -sd * Math.atan2(2.2, 3.4)); s.plankMesh.visible = true;
+  }
+  // alguém (posição) está em cima deste navio?
+  onShip(s, pos) {
+    const [lx, lz] = rot(pos.x - s.x, pos.z - s.z, -s.yaw);
+    return Math.abs(lz) < SHIP.L / 2 && Math.abs(lx) < shipHalfWidth(clamp(lz, -SHIP.L / 2, SHIP.L / 2)) + 0.3 && pos.y > s.y + SHIP.deck - 0.8;
+  }
+  // escada de corda mais perto (para o jogador subir — também nadando)
+  ladderAt(p) {
+    for (const s of this.ships.values()) {
+      if (s.sinkT > 0 || Math.abs(p.x - s.x) > 14 || Math.abs(p.z - s.z) > 14) continue;
+      const [lx, lz] = rot(p.x - s.x, p.z - s.z, -s.yaw);
+      for (const L2 of s.ladders) {
+        if (Math.abs(lx - L2.x) > 0.6 || Math.abs(lz - L2.z) > 0.65) continue;
+        const top = s.y + SHIP.deck + 0.05;
+        if (p.y < s.y + SHIP.keel - 1.6 || p.y > top + 0.1) continue;
+        const [fx, fz] = rot(-L2.sd, 0, s.yaw);
+        return { top, fx, fz, ship: s };
+      }
+    }
+    return null;
+  }
+  // Move quem está em cima do navio (ou na escada dele) junto com o casco.
+  _carryOnShip(s) {
+    const G = this.G, pv = s.prev, now = { x: s.x, y: s.set.y, z: s.z, yaw: s.yaw };
+    s.prev = now;
+    if (!pv) return;
+    const dyaw = now.yaw - pv.yaw, dy = now.y - pv.y;
+    if (Math.abs(now.x - pv.x) + Math.abs(now.z - pv.z) + Math.abs(dyaw) + Math.abs(dy) < 1e-6) return;
+    const move = (pos) => {
+      const [rx, rz] = rot(pos.x - pv.x, pos.z - pv.z, dyaw);
+      pos.x = now.x + rx; pos.z = now.z + rz; pos.y += dy;
+    };
+    const pl = G.player;
+    if (pl.body.carrier === s.set || pl.body.groundSet === s.set || (pl.onLadder && pl.ladderShip === s)) { move(pl.body.pos); pl.yaw += dyaw; pl.camYaw += dyaw; }
+    for (const e of G.enemies.list) if (!e.replica && e.state !== 'dead' && (e.body.groundSet === s.set || e.onDeckOf === s)) { move(e.body.pos); e.yaw += dyaw; }
+  }
+  // Colisão do navio (host): com a jangada (o navio é que desvia), com outros navios e com ilhas.
+  _collideShip(s) {
+    const G = this.G, boat = G.boat, rR = Math.max(3, boat.set.radius * 0.88);
+    const [lx, lz] = rot(boat.x - s.x, boat.z - s.z, -s.yaw);
+    const hz = SHIP.L / 2, hw = Math.max(1.2, shipHalfWidth(clamp(lz, -hz, hz)));
+    const cx = clamp(lx, -hw, hw), cz = clamp(lz, -hz, hz);
+    let ex = lx - cx, ez = lz - cz, d = Math.hypot(ex, ez), pen;
+    if (d < 1e-4) { ex = Math.sign(lx) || 1; ez = 0; d = 1; pen = rR + 0.6 + (hw - Math.abs(lx)); } // centro dentro do casco
+    else pen = rR + 0.6 - d;
+    if (pen > 0) {
+      const [wx, wz] = rot(ex / d, ez / d, s.yaw); // da quilha para a jangada
+      s.x -= wx * pen * 0.85; s.z -= wz * pen * 0.85; s.speed *= 0.6;
+      boat.x += wx * pen * 0.15; boat.z += wz * pen * 0.15; // um tranco leve na jangada
+      if (pen > 0.4 && !s.bumpT) { s.bumpT = 1.5; this.G.events.shake = Math.max(this.G.events.shake, 0.35); sfx.kick(new THREE.Vector3(boat.x, boat.set.y, boat.z)); }
+    }
+    if (s.bumpT) s.bumpT = Math.max(0, s.bumpT - 1 / 60);
+    for (const o of this.ships.values()) { // navio com navio
+      if (o === s || o.sinkT > 0) continue;
+      const dx = s.x - o.x, dz = s.z - o.z, dd = Math.hypot(dx, dz) || 1;
+      if (dd < 9) { s.x += dx / dd * (9 - dd) * 0.5; s.z += dz / dd * (9 - dd) * 0.5; }
+    }
+    for (const isl of G.world.islands) { // ilhas e estruturas: contorna
+      const r = isl.avoidR || (isl.R || 15) + 9, dx = s.x - isl.x, dz = s.z - isl.z, dd = Math.hypot(dx, dz) || 1;
+      if (dd < r) { s.x += dx / dd * (r - dd); s.z += dz / dd * (r - dd); s.speed *= 0.9; }
+    }
+  }
   _removeShip(s) {
+    this.G.colliders.removeSet(s.set);
+    for (const e of this.G.enemies.list) if (e.onDeckOf === s && e.state !== 'dead') this.G.enemies.damage(e, 99999);
     this.G.scene.remove(s.mesh);
     s.mesh.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     this.ships.delete(s.id);
@@ -430,13 +664,33 @@ export class Naval {
     if (s.sinkT > 0) return;
     s.hp = Math.max(0, s.hp - dmg);
     this._shipHitFx(s, point);
-    if (s.hp <= 0) {
-      s.sinkT = 0.01;
-      this.G.net.send({ t: 'naval', k: 'sunk', id: s.id });
-      this._onSunk(s);
-      this._dropCrates(s);
+    // tripulação atordoada e o capitão manobra para sair da mira (zigue-zague por uns segundos)
+    s.fireCd = Math.max(s.fireCd, 0) + 1.4; s.evadeT = 3.5 + Math.random() * 1.5; s.phase += 1.5 + Math.random() * 2;
+    // o tranco derruba quem está perto do acerto (e às vezes alguém do outro lado)
+    for (const e of this.G.enemies.list) {
+      if (e.ship !== s || e.state !== 'gunner') continue;
+      const near = point ? Math.hypot(e.body.pos.x - point.x, e.body.pos.z - point.z) < 5 : false;
+      if (near || Math.random() < 0.25) e.staggerT = 0.6;
     }
+    if (s.hp <= 0) this._sinkShip(s, false);
     this._sendShips();
+  }
+  _sinkShip(s, send = true) {
+    if (s.sinkT > 0) return;
+    s.hp = 0; s.sinkT = 0.01; drawShipHp(s.data, 0);
+    this.G.net.send({ t: 'naval', k: 'sunk', id: s.id });
+    this._onSunk(s);
+    this._dropCrates(s);
+    if (send) this._sendShips();
+  }
+  // Tripulação inteira morta (invadida na espada, ou abatida de longe): o navio afunda sozinho
+  // CREW_SINK segundos depois — sem aviso, ele simplesmente vai a pique.
+  _crewCheck(s, dt) {
+    if (s.twin || s.sinkT > 0 || !(s.gunned || s.spawned)) return;
+    if (this.G.enemies.list.some((e) => e.ship === s && e.state !== 'dead')) { s.doomT = null; return; }
+    if (s.doomT == null) { s.boarded = s.boarded || !!s.alert; this.G.hud.msg(s.alert ? '☠ Tripulação derrotada! O navio vai a pique em instantes — volte para a jangada' : 'Tripulação abatida — o navio está à deriva e vai afundar'); }
+    s.doomT = (s.doomT ?? NAVAL.crewSink) - dt;
+    if (s.doomT <= 0.001) this._sinkShip(s);
   }
   _shipHitFx(s, point) {
     drawShipHp(s.data, s.hp / s.max);
@@ -450,8 +704,13 @@ export class Naval {
     scorch.rotation.y = side * Math.PI / 2;
     s.mesh.add(scorch);
   }
-  _onSunk() {
+  _onSunk(s) {
     const G = this.G;
+    if (s && s.twin) {
+      const left = [...this.ships.values()].filter((x) => x.twin && x.sinkT <= 0).length;
+      G.hud.msg(left ? `${TWINS.names[s.twin - 1]} afundou! Falta um.` : 'OS TWINS AFUNDARAM!');
+      if (!left) { this.twinsDone = true; this.twin = null; if (G.hud.banner) G.hud.banner('TWINS DERROTADOS', 'O caminho para o abrigo está livre. Pegue o loot lendário boiando.', 'good', 7); }
+    }
     G.hud.msg('Navio pirata afundando! Caixotes de loot boiando por perto');
     const alive = [...this.ships.values()].filter((x) => x.sinkT <= 0).length;
     if (!alive) G.hud.msg('⚓ Vitória naval!');
@@ -467,10 +726,11 @@ export class Naval {
       const side = count === 2 ? (i === 0 ? flank : -flank) : flank;
       const ahead = 120 + Math.random() * 50, lat = side * (70 + Math.random() * 40);
       const hp = G.enemies.partyMul() * NAVAL.ship.hp[Math.min(4, diff)] * (0.9 + Math.random() * 0.2);
-      this._spawnShip({
+      const s = this._spawnShip({
         id: `ship-${Date.now().toString(36)}-${i}`, x: boat.x + fx * ahead + rx * lat, z: boat.z + fz * ahead + rz * lat,
         yaw: boat.yaw + Math.PI + side * 0.4, hp, max: hp, side, R: between(NAVAL.ship.orbit), diff,
       });
+      G.enemies.spawnGunners(s);
     }
     this.active = true; this.battleT = 0;
     G.hud.msg(count === 1 ? '⚓ Um navio pirata no horizonte — às armas!' : '⚓ Dois navios piratas no horizonte — às armas!');
@@ -501,6 +761,7 @@ export class Naval {
   // navio comum. Vem atirando e encosta para a tripulação fantasma abordar.
   startGhost() {
     const G = this.G, boat = G.boat, diff = G.world.difficulty(boat.x, boat.z);
+    if (!this.cannons.length) return; // sem canhão na jangada: só a névoa, sem navio
     const fx = Math.sin(boat.yaw), fz = Math.cos(boat.yaw), rx = fz, rz = -fx, side = Math.random() < 0.5 ? 1 : -1;
     const ahead = 50 + Math.random() * 30, lat = side * (70 + Math.random() * 20);
     const hp = G.enemies.partyMul() * NAVAL.ship.hp[Math.min(4, diff)] * GHOST.hpMult;
@@ -519,12 +780,13 @@ export class Naval {
     const r = (x) => Math.round(x * 10) / 10;
     this.G.net.send({
       t: 'naval', k: 'ships', on: this.active ? 1 : 0,
-      s: [...this.ships.values()].map((s) => ({ id: s.id, x: r(s.x), z: r(s.z), yaw: Math.round(s.yaw * 100) / 100, hp: Math.round(s.hp), max: Math.round(s.max), sink: r(s.sinkT), side: s.side, R: r(s.R), diff: s.diff, b: s.boarder ? 1 : 0, g: s.ghost ? 1 : 0 })),
+      s: [...this.ships.values()].map((s) => ({ id: s.id, x: r(s.x), z: r(s.z), yaw: Math.round(s.yaw * 100) / 100, hp: Math.round(s.hp), max: Math.round(s.max), sink: r(s.sinkT), side: s.side, R: r(s.R), diff: s.diff, b: s.boarder ? 1 : 0, g: s.ghost ? 1 : 0, pk: s.plank || 0, tw: s.twin || 0 })),
     });
   }
 
   // IA do navio (host): emparelha ao lado da jangada e dispara a bordada que está virada para ela.
   _shipAI(s, dt) {
+    if (s.twin) { this._twinAI(s, dt); return; }
     const G = this.G, boat = G.boat;
     const fx = Math.sin(boat.yaw), fz = Math.cos(boat.yaw), rx = fz, rz = -fx;
     // maré baixou embaixo do casco: o navio encalha e a tripulação desce para correr atrás da jangada
@@ -535,7 +797,10 @@ export class Naval {
       if (!s.landed) { s.landed = true; G.enemies.spawnDisembark(s); }
     } else if (!dry && s.stranded && sea.level > G.world.seabedHeight(s.x, s.z) + 1.2) s.stranded = false; // água voltou: desencalha
     if (s.stranded) return;
+    { const [flx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw); s.facing = flx > 0 ? 1 : -1; } // bordo virado para a jangada (a tripulação vai para lá)
     let tx, tz;
+    // abordagem: encosta DE LADO, com o casco a ~2 m da borda da jangada (não passa por cima dela)
+    if (s.boarder) s.R = Math.max(3, boat.set.radius * 0.88) + SHIP.W / 2 + 2.2;
     if (s.retreat) { tx = s.x + Math.sin(s.yaw) * 100; tz = s.z + Math.cos(s.yaw) * 100; }
     else {
       const along = s.boarder ? 0 : Math.sin(this.t * 0.045 + s.phase) * 18; // abordagem: vem direto para o costado
@@ -546,26 +811,108 @@ export class Naval {
     const desired = d > 14 ? Math.atan2(dx, dz) : lerpAngle(boat.yaw, Math.atan2(dx, dz), d / 14);
     if (s.boarder && !s.retreat) { // abordagem: encosta e acompanha a jangada; foge quando a tripulação morre
       s.boardT += dt;
-      const crew = G.enemies.list.filter((e) => e.ship === s && e.state !== 'dead').length;
-      if (s.spawned && crew === 0 && s.boardT > 6) { s.retreat = true; G.hud.msg('O navio de abordagem está fugindo!'); }
     }
-    s.yaw = lerpAngle(s.yaw, desired, Math.min(1, 0.32 * dt));
-    const want = s.retreat ? 7 : clamp(boat.speed + d * (s.boarder ? 0.14 : 0.09), 1.2, boat.speed + (s.boarder ? 7 : 5));
+    let steer = desired;
+    if (s.evadeT > 0) { s.evadeT -= dt; steer += Math.sin(this.t * 2.2 + s.phase) * 0.7; } // desvia em zigue-zague
+    s.yaw = lerpAngle(s.yaw, steer, Math.min(1, (s.evadeT > 0 ? 0.6 : 0.32) * dt));
+    const crippled = 1 - 0.35 * (1 - s.hp / s.max); // casco furado: mais lento
+    // perto do ponto o navio acompanha a velocidade da jangada (nada de investir em cima dela)
+    const want = (s.retreat ? 7 : clamp(boat.speed + d * (s.boarder ? 0.1 : 0.09), 1.2, boat.speed + (s.boarder ? (d > 25 ? 4 : 1.5) : 5)) + (s.evadeT > 0 ? 2 : 0)) * crippled;
     s.speed += (want - s.speed) * Math.min(1, 0.4 * dt);
     s.x += Math.sin(s.yaw) * s.speed * dt; s.z += Math.cos(s.yaw) * s.speed * dt;
-    // não encostar na jangada
-    const bx = s.x - boat.x, bz = s.z - boat.z, bd = Math.hypot(bx, bz);
-    const minD = s.boarder && !s.retreat ? 8.5 : 22;
-    if (bd < minD) { s.x += (bx / bd) * (minD - bd) * 0.5 * dt * 4; s.z += (bz / bd) * (minD - bd) * 0.5 * dt * 4; }
+    s.x += s.push.x * dt; s.z += s.push.z * dt; // tranco do tiro (some em ~1 s)
+    // colisão de verdade com a jangada, outros navios e ilhas; os de canhão ainda ficam longe
+    const bx = s.x - boat.x, bz = s.z - boat.z, bd = Math.hypot(bx, bz) || 1;
+    if (!s.boarder && bd < 22) { s.x += (bx / bd) * (22 - bd) * 0.5 * dt * 4; s.z += (bz / bd) * (22 - bd) * 0.5 * dt * 4; }
+    this._collideShip(s);
+    // prancha de abordagem: só encostado de lado e alinhado com a jangada
+    if (s.boarder && !s.retreat) {
+      const [plx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw), aligned = Math.abs(Math.atan2(Math.sin(s.yaw - boat.yaw), Math.cos(s.yaw - boat.yaw))) < 0.4;
+      this._setPlank(s, d < (s.plank ? 6 : 3.5) && aligned ? Math.sign(plx) || 1 : 0);
+    } else this._setPlank(s, 0);
     // tiro
     s.fireCd -= dt;
-    if (!s.retreat && s.fireCd <= 0 && bd < NAVAL.ship.range && G.startup.departed && !(s.boarder && bd < 26)) { // abordagem: para de atirar ao encostar
+    // navio de canhão só atira com alguém nos canhões (invadido = todos foram defender o convés)
+    const manned = !s.gunned || G.enemies.list.some((e) => e.ship === s && e.state === 'gunner');
+    if (manned && !s.retreat && s.fireCd <= 0 && bd < NAVAL.ship.range && G.startup.departed && !(s.boarder && bd < 26)) { // abordagem: para de atirar ao encostar
       const n = [...this.ships.values()].filter((x) => x.sinkT <= 0).length;
       s.fireCd = between(NAVAL.ship.fireCd) * (n > 1 ? 1.35 : 1) * (s.boarder ? 0.85 : 1);
-      const [lx] = rot(boat.x - s.x, boat.z - s.z, -s.yaw);
-      const ports = lx > 0 ? s.data.ports.left : s.data.ports.right;
+      const ports = s.facing > 0 ? s.data.ports.left : s.data.ports.right;
       const salvo = 1 + (Math.random() < 0.35 + s.diff * 0.1 ? 1 : 0);
-      for (let k = 0; k < salvo; k++) this._shipFire(s, ports[(Math.random() * ports.length) | 0], k * 0.18);
+      if (s.gunned) {
+        // só atira pela portinhola que tem um artilheiro PRONTO (andou até o canhão e socou a pólvora):
+        // matar os artilheiros de longe ou invadir o navio cala os canhões de verdade
+        const ready = G.enemies.list.filter((e) => e.ship === s && e.state === 'gunner' && e.role === 'gun' && e.gunReady && e.gunSide === s.facing);
+        if (!ready.length) s.fireCd = 0.6;
+        ready.sort(() => Math.random() - 0.5).slice(0, salvo).forEach((e, k) => {
+          e.gunReady = false; e.reloadT = between(CREW.reload);
+          this._shipFire(s, ports[e.slot % ports.length], k * 0.18);
+        });
+      } else for (let k = 0; k < salvo; k++) this._shipFire(s, ports[(Math.random() * ports.length) | 0], k * 0.18);
+    }
+  }
+  // ---------- Twins (host) ----------
+  startTwins(cx, cz) {
+    const G = this.G, boat = G.boat;
+    if ([...this.ships.values()].some((x) => x.twin && x.sinkT <= 0)) return;
+    const hp = G.enemies.partyMul() * TWINS.hp, base = Math.atan2(boat.z - cz, boat.x - cx);
+    this.twin = { ang: base + Math.PI / 2, holdT: TWINS.hold[0], volleyT: 4, ready: 0 };
+    [0, 1].forEach((k) => {
+      const a = this.twin.ang + k * Math.PI, d = 140;
+      const x = boat.x + Math.cos(a) * d, z = boat.z + Math.sin(a) * d;
+      this._spawnShip({ id: `twin-${k}-${Date.now().toString(36)}`, x, z, yaw: Math.atan2(boat.x - x, boat.z - z), hp, max: hp, side: k ? -1 : 1, R: TWINS.R, diff: 4, tw: k + 1 });
+    });
+    this.active = true; this.battleT = -9999; // a batalha dos Twins não tem tempo limite
+    G.hud.msg('⚓ Dois navios lendários fecham o caminho do abrigo: OS TWINS!');
+    G.enemyNet && G.enemyNet.banner('OS TWINS', 'Dois navios lendários vão cercar a jangada. Fuja do meio deles e afunde os dois!', 'pirate');
+    this._sendShips();
+  }
+  _twinAI(s, dt) {
+    const G = this.G, boat = G.boat, T = this.twin; if (!T) return;
+    const alive = [...this.ships.values()].filter((x) => x.twin && x.sinkT <= 0), enraged = alive.length === 1;
+    // o par de posições muda de vez em quando (ou se a jangada escapou para longe delas)
+    if (s === alive[0]) {
+      T.holdT -= dt; T.volleyT -= dt;
+      const far = alive.some((x) => Math.hypot(x.x - boat.x, x.z - boat.z) > TWINS.R * 2.6);
+      if (T.holdT <= 0 || (far && T.holdT < TWINS.hold[0] - 8)) {
+        T.ang += (Math.random() < 0.5 ? 1 : -1) * (0.9 + Math.random() * 1.0); T.holdT = between(TWINS.hold) * (enraged ? 0.7 : 1);
+        G.hud.msg(enraged ? 'O Twin que sobrou está furioso!' : 'Os Twins estão mudando de posição — cuidado com o morteiro!');
+      }
+    }
+    const a = T.ang + (s.twin === 2 ? Math.PI : 0), R2 = TWINS.R * (enraged ? 0.85 : 1);
+    const tx = boat.x + Math.cos(a) * R2, tz = boat.z + Math.sin(a) * R2, dx = tx - s.x, dz = tz - s.z, d = Math.hypot(dx, dz);
+    // longe da posição: navega até ela; perto: fica de lado para a jangada (bordada virada para ela),
+    // seguindo no mesmo sentido em que já está (nada de dar meia-volta)
+    const tang = Math.atan2(-(boat.z - s.z), boat.x - s.x), tA = Math.atan2(Math.sin(tang), Math.cos(tang));
+    const opts = [tA, tA + Math.PI], cur = s.yaw;
+    const broadside = opts.reduce((b, o) => (Math.abs(Math.atan2(Math.sin(o - cur), Math.cos(o - cur))) < Math.abs(Math.atan2(Math.sin(b - cur), Math.cos(b - cur))) ? o : b));
+    const desired = d > 14 ? Math.atan2(dx, dz) : lerpAngle(broadside, Math.atan2(dx, dz), d / 14);
+    s.yaw = lerpAngle(s.yaw, desired, Math.min(1, 0.36 * dt));
+    const crippled = 1 - 0.3 * (1 - s.hp / s.max);
+    const want = clamp(boat.speed + d * 0.12, 1.5, boat.speed + 6) * crippled;
+    s.speed += (want - s.speed) * Math.min(1, 0.45 * dt);
+    s.x += Math.sin(s.yaw) * s.speed * dt + s.push.x * dt; s.z += Math.cos(s.yaw) * s.speed * dt + s.push.z * dt;
+    this._collideShip(s);
+    const inPos = d < TWINS.slotTol;
+    s.repositioning = !inPos;
+    // reposicionando: morteiro (arco alto, anel vermelho onde vai cair)
+    s.mortarT = (s.mortarT ?? 2) - dt;
+    if (!inPos && s.mortarT <= 0 && G.siege && Math.hypot(boat.x - s.x, boat.z - s.z) < 120) {
+      s.mortarT = between(TWINS.mortar) * (enraged ? TWINS.enragedMul : 1);
+      const o = new THREE.Vector3(s.x, s.y + SHIP.deck + 1.2, s.z);
+      G.siege.mortarShot({ body: { pos: o.clone().setY(o.y - 1.4) }, swing: 0 }, { pos: new THREE.Vector3(boat.x + (Math.random() - 0.5) * 4, boat.set.y + 0.6, boat.z + (Math.random() - 0.5) * 4), aboard: true });
+      s.hrv -= 0.25;
+    }
+    // em posição: os dois disparam a bordada juntos (sozinho e furioso, dispara mais vezes)
+    const bothReady = alive.every((x) => !x.repositioning);
+    if (inPos && (bothReady || enraged) && T.volleyT <= 0 && s === alive[alive.length - 1]) {
+      T.volleyT = between(TWINS.volley) * (enraged ? TWINS.enragedMul : 1);
+      for (const sh of alive) {
+        const [lx] = rot(boat.x - sh.x, boat.z - sh.z, -sh.yaw), ports = lx > 0 ? sh.data.ports.left : sh.data.ports.right;
+        ports.forEach((port, k) => this._shipFire(sh, port, k * 0.12 + Math.random() * 0.05));
+        sh.hrv -= Math.sign(lx || 1) * 0.6; // o coice da bordada aderna o navio
+      }
+      G.hud.msg('💥 Bordada dupla dos Twins!');
     }
   }
   _shipFire(s, port, delay) {
@@ -614,8 +961,32 @@ export class Naval {
       if (Math.random() < dt * 30) this.splash.emit(s.x + (Math.random() - 0.5) * 6, sea.level + 0.2, s.z + (Math.random() - 0.5) * 12, 0, 1.5 + Math.random() * 2, 0, 1, 0.8, 4);
     }
     s.y = y; s.pitch += (pitch - s.pitch) * Math.min(1, 2 * dt); s.roll += (roll - s.roll) * Math.min(1, 2 * dt);
-    s.mesh.position.set(s.x, s.y, s.z);
-    s.mesh.rotation.set(s.pitch, s.yaw, s.roll);
+    // molas do tranco: adernar, arfar e afundar um pouco, voltando com balanço amortecido
+    const sd = Math.min(dt, 1 / 30);
+    s.hrv += (-s.hr * 9 - s.hrv * 2.2) * sd; s.hr += s.hrv * sd;
+    s.hpv += (-s.hpt * 10 - s.hpv * 2.6) * sd; s.hpt += s.hpv * sd;
+    s.dipv += (-s.dip * 14 - s.dipv * 3.5) * sd; s.dip += s.dipv * sd;
+    const k2 = Math.exp(-2.5 * dt); s.push.x *= k2; s.push.z *= k2;
+    s.mesh.position.set(s.x, s.y + s.dip, s.z);
+    // esteira e borrifo de proa (mais forte quanto mais rápido)
+    const spd = Math.abs(s.speed || 0);
+    if (s.sinkT <= 0 && spd > 1.5 && Math.random() < dt * spd * 3) {
+      const fx2 = Math.sin(s.yaw), fz2 = Math.cos(s.yaw), sx2 = fz2, sz2 = -fx2, sd = Math.random() < 0.5 ? 1 : -1;
+      this.splash.emit(s.x - fx2 * 9 + sx2 * sd * 1.5, sea.level + 0.1, s.z - fz2 * 9 + sz2 * sd * 1.5, sx2 * sd * 1.2 - fx2 * 0.5, 0.6, sz2 * sd * 1.2 - fz2 * 0.5, 1.6, 0.7, 2);
+      this.splash.emit(s.x + fx2 * 8.5 + sx2 * sd * 0.8, sea.level + 0.3, s.z + fz2 * 8.5 + sz2 * sd * 0.8, sx2 * sd * 2.5, 1.5 + spd * 0.3, sz2 * sd * 2.5, 0.7, 0.5, 9);
+    }
+    // afundando: explosões no paiol e chamas pelo convés
+    if (s.sinkT > 0 && s.sinkT < 9 && Math.random() < dt * 1.4) {
+      _v.set((Math.random() - 0.5) * 4, SHIP.deck + 0.5, (Math.random() - 0.5) * 14).applyAxisAngle(_w.set(0, 1, 0), s.yaw).add(s.mesh.position);
+      this.boom.spawn(_v, 0.9); sfx.explosion(_v, 0.6);
+      for (let k = 0; k < 10; k++) this.flames.emit(_v.x, _v.y, _v.z, (Math.random() - 0.5) * 3, 2 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.6, 1.2, 0, 0.8);
+    }
+    Object.assign(s.set, { x: s.x, z: s.z, y: s.y + s.dip, yaw: s.yaw });
+    Object.assign(s.deckIsl, { x: s.x, z: s.z, minY: s.y - 4 });
+    Object.assign(s.deckZone, { x: s.x, z: s.z, yaw: s.yaw });
+    this._carryOnShip(s);
+    if (s.sinkT > 3 && this._isHost()) for (const e of this.G.enemies.list) if (e.onDeckOf === s && e.state !== 'dead') this.G.enemies.damage(e, 99999);
+    s.mesh.rotation.set(s.pitch + clamp(s.hpt, -0.25, 0.25), s.yaw, s.roll + clamp(s.hr, -0.35, 0.35));
     // fogo e fumaça nos pontos atingidos
     s.mesh.updateWorldMatrix(true, false);
     for (const f of s.fires) {
@@ -657,11 +1028,18 @@ export class Naval {
   }
   _removeCrate(id) { const c = this.crates.get(id); if (!c) return; this.G.scene.remove(c.mesh); this.crates.delete(id); }
   _dropCrates(s) {
-    const n = 2 + (Math.random() < 0.4 ? 1 : 0), diff = s.diff || 0;
+    if (s.twin) { // loot lendário
+      const loots = [{ arma_rifle_precisao: 1, municao: 30, kit: 2 }, { arma_minigun: 160, municao: 30 }, { canhao_ferro: 1, cartucho: 20, bandagem: 4 }];
+      loots.forEach((loot, i) => { const a = Math.random() * 6.28, d = 3 + Math.random() * 5; this._spawnCrate({ id: `crate-${s.id}-${i}`, x: s.x + Math.cos(a) * d, z: s.z + Math.sin(a) * d, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, loot }); });
+      this._sendCrates(); return;
+    }
+    // navio abordado (tomado na espada ou explodido no paiol): o porão fica para você — 2 caixotes a mais
+    const n = 2 + (Math.random() < 0.4 ? 1 : 0) + (s.boarded ? 2 : 0), diff = s.diff || 0;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, d = 3 + Math.random() * 5;
       const loot = i === 0
         ? { metal: 2 + ((Math.random() * 3) | 0), municao: 8 + diff * 2, bandagem: 1 }
+        : i >= n - 2 && s.boarded ? (Math.random() < 0.5 ? { metal: 4, municao: 14, kit: 1 } : (Math.random() < 0.2 ? { cartucho: 8, bandagem: 2, canhao: 1 } : { cartucho: 8, bandagem: 2 }))
         : Math.random() < 0.5 ? { cartucho: 4, barra_proteina: 1, chocolate: 1 } : { kit: 1, municao: 6, energetico: 1 };
       this._spawnCrate({ id: `crate-${s.id}-${i}`, x: s.x + Math.cos(a) * d, z: s.z + Math.sin(a) * d, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, loot });
     }
@@ -733,6 +1111,118 @@ export class Naval {
     if (host && this.crates.size) { this.crateAcc += dt; if (this.crateAcc > 0.25) { this.crateAcc = 0; this._sendCrates(); } }
   }
 
+  // ---------- abordagem pelo jogador (gancho) e barril de pólvora ----------
+  // navio para onde o jogador (na jangada) está olhando, ao alcance do gancho
+  boardTarget() {
+    const G = this.G, pl = G.player, p = pl.body.pos;
+    if (this.zip || !pl.aboard || pl.swimming || !this.ships.size) return null;
+    const [fx, fz] = pl.forward();
+    let best = null, bd = Infinity;
+    for (const s of this.ships.values()) {
+      if (s.sinkT > 0 || s.twin) continue;
+      const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
+      if (d > BOARD.range || d < BOARD.minDist || (dx * fx + dz * fz) / d < 0.8) continue;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+  shipUnder(p) { for (const s of this.ships.values()) if (s.sinkT <= 0 && this.onShip(s, p)) return s; return null; }
+  // em cima de um navio, com a jangada ao alcance do gancho para voltar
+  zipBackFrom() {
+    const G = this.G, s = this.zip ? null : this.shipUnder(G.player.body.pos);
+    return s && Math.hypot(G.boat.x - s.x, G.boat.z - s.z) < BOARD.range + 12 ? s : null;
+  }
+  // barril de pólvora ao alcance (no convés do navio)
+  kegNear(p) {
+    const s = this.shipUnder(p); if (!s || !s.kegMesh || s.fuseT > 0) return null;
+    const [lx, lz] = rot(p.x - s.x, p.z - s.z, -s.yaw);
+    return Math.hypot(lx - BOARD.keg.x, lz - BOARD.keg.z) < 2 ? s : null;
+  }
+  startZip(s) { // da jangada para o navio
+    const G = this.G, p = G.player.body.pos, [lx] = rot(p.x - s.x, p.z - s.z, -s.yaw);
+    this.raftDy = p.y - G.boat.set.y;
+    this._beginZip({ kind: 'ship', s, lx: (Math.sign(lx) || 1) * 1.1, lz: 0.4 });
+    if (G.hud.banner) G.hud.banner('ABORDAGEM!', 'Mate a tripulação ou acenda o barril de pólvora da proa e volte para a jangada.', 'pirate', 5);
+  }
+  startZipBack(s) { // do navio de volta para a jangada (perto do mastro, do lado do navio)
+    const G = this.G, boat = G.boat, [mx, mz] = boat.mastWorld();
+    const [ml, mlz] = boat.toLocal(mx, mz), [sl, slz] = boat.toLocal(s.x, s.z), d = Math.hypot(sl - ml, slz - mlz) || 1;
+    this._beginZip({ kind: 'raft', lx: ml + (sl - ml) / d * 1.6, lz: mlz + (slz - mlz) / d * 1.6 });
+  }
+  _beginZip(z) {
+    const G = this.G, b = G.player.body;
+    z.from = b.pos.clone(); z.t = 0;
+    const end = this._zipEnd(z, new THREE.Vector3()), D = end.distanceTo(z.from);
+    z.dur = clamp(D / BOARD.speed, 0.7, 3); z.arc = 1.5 + D * 0.08;
+    this.zip = z;
+    if (!this.rope) {
+      this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x8a6e45 }));
+      this.rope.frustumCulled = false; G.scene.add(this.rope);
+    }
+    sfx.click(z.from, 0.5);
+  }
+  _zipEnd(z, out) {
+    const G = this.G;
+    if (z.kind === 'ship') { const s = z.s, [wx, wz] = rot(z.lx, z.lz, s.yaw); return out.set(s.x + wx, s.set.y + SHIP.deck + 0.12, s.z + wz); }
+    const [wx, wz] = G.boat.toWorld(z.lx, z.lz);
+    return out.set(wx, G.boat.set.y + Math.max(0.3, this.raftDy ?? 0.6) + 0.15, wz);
+  }
+  // atravessando pela corda (chamado pelo player.update no lugar do movimento normal)
+  holdZip(b, dt) {
+    const G = this.G, z = this.zip, pl = G.player;
+    if (pl.dead || pl.downed || (z.kind === 'ship' && z.s.sinkT > 0 && z.t < z.dur * 0.3)) { this._endZip(false); return; }
+    z.t += dt;
+    const u = Math.min(1, z.t / z.dur), end = this._zipEnd(z, _w);
+    b.pos.lerpVectors(z.from, end, u); b.pos.y += Math.sin(u * Math.PI) * z.arc;
+    b.vel.set(0, 0, 0); b.grounded = false;
+    pl.yaw = Math.atan2(end.x - z.from.x, end.z - z.from.z);
+    const pos = this.rope.geometry.attributes.position;
+    pos.setXYZ(0, end.x, end.y + 0.6, end.z); pos.setXYZ(1, b.pos.x, b.pos.y + 1.5, b.pos.z); pos.needsUpdate = true;
+    this.rope.visible = true;
+    if (u >= 1) { b.pos.copy(end); b.vel.set((end.x - z.from.x) * 0.05, 0, (end.z - z.from.z) * 0.05); this._endZip(true); }
+  }
+  _endZip(arrived) {
+    const z = this.zip; this.zip = null;
+    if (this.rope) this.rope.visible = false;
+    if (arrived && z.kind === 'ship') this.G.hud.msg(`No convés! [${keyOf('interact')}] no barril de pólvora da proa acende o pavio · [${keyOf('interact')}] na amurada volta para a jangada`);
+  }
+  lightFuse(s) {
+    const G = this.G;
+    if (!s || s.fuseT > 0) return;
+    s.fuseT = BOARD.fuse;
+    G.hud.msg(`🔥 Pavio aceso! ${BOARD.fuse} segundos — saia do navio!`);
+    if (G.hud.banner) G.hud.banner('PAVIO ACESO', 'Volte para a jangada com o gancho ou pule no mar!', 'storm', 3);
+    G.net.send({ t: 'naval', k: 'fuse', id: s.id });
+  }
+  _updateFuses(dt) {
+    const G = this.G;
+    for (const s of this.ships.values()) {
+      if (!(s.fuseT > 0)) continue;
+      s.fuseT -= dt;
+      s.mesh.updateWorldMatrix(true, false);
+      const kp = _v.set(BOARD.keg.x, SHIP.deck + 0.8, BOARD.keg.z).applyMatrix4(s.mesh.matrixWorld);
+      for (let i = 0; i < 3; i++) this.flames.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2, 0.3, 0.35, 4);
+      if (Math.random() < dt * 8) sfx.click(kp, 1.4);
+      if (s.fuseT > 0) continue;
+      s.fuseT = 0; s.boarded = true;
+      if (s.kegMesh) s.kegMesh.visible = false;
+      this.boom.spawn(kp, 2.6); sfx.explosion(kp, 2);
+      for (let i = 0; i < 40; i++) this.smoke.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 8, 2 + Math.random() * 5, (Math.random() - 0.5) * 8, 3.5, 2.2, -0.2, 2.5);
+      for (let i = 0; i < 30; i++) this.splinters.emit(kp.x, kp.y, kp.z, (Math.random() - 0.5) * 14, 4 + Math.random() * 8, (Math.random() - 0.5) * 14, 2, 0.25, 9.8);
+      const pl = G.player, pp = pl.body.pos, d = pp.distanceTo(kp);
+      if (!pl.dead && d < BOARD.blastR) {
+        G.survival.damage(BOARD.blastDmg * (1 - 0.7 * d / BOARD.blastR), 'Barril de pólvora');
+        const k = 9 / Math.max(1, d); pl.body.vel.set((pp.x - kp.x) * k, 7, (pp.z - kp.z) * k); pl.body.grounded = false;
+      }
+      G.events.shake = Math.max(G.events.shake, 1);
+      if (this._isHost()) {
+        for (const e of G.enemies.list) if (e.ship === s && e.state !== 'dead' && e.body.pos.distanceTo(kp) < BOARD.blastR) G.enemies.damage(e, 9999);
+        this._sinkShip(s);
+      }
+      G.hud.msg('💥 O paiol explodiu — o navio está indo a pique!');
+    }
+  }
+
   // ---------- rede ----------
   receive(m) {
     if (m.k === 'tower') { if (this.G.siege) this.G.siege.receive(m); return; }
@@ -741,14 +1231,19 @@ export class Naval {
       case 'fire': {
         if (!Array.isArray(m.o) || !Array.isArray(m.v)) return;
         const o = new THREE.Vector3().fromArray(m.o), v = new THREE.Vector3().fromArray(m.v);
-        this.spawnBall(o, v, m.by === 's' ? 's' : 'r', Number.isFinite(m.gm) ? clamp(m.gm, 0.1, 1) : 1);
+        this.spawnBall(o, v, m.by === 's' ? 's' : 'r', Number.isFinite(m.gm) ? clamp(m.gm, 0.1, m.by === 's' ? 1 : 2) : 1);
         const piece = m.id && G.boat.pieces.get(m.id), c = this._nodes(piece); if (c) c.recoil = 1;
         break;
       }
       case 'aim': { const piece = G.boat.pieces.get(m.id); if (piece && this.manning !== m.id) this._setAim(piece, +m.y || 0, +m.e || 0); break; }
       case 'repair': if (this._isHost() && typeof m.id === 'string') this._applyRepair(m.id); break;
       case 'php': if (typeof m.id === 'string' && Number.isFinite(m.hp)) this.setPieceHp(m.id, m.hp); break;
-      case 'sunk': { const s = this.ships.get(m.id); if (s && s.sinkT <= 0) { s.sinkT = 0.01; s.hp = 0; drawShipHp(s.data, 0); } this._onSunk(); break; }
+      case 'fuse': { // pavio aceso por alguém: o host repassa para os outros
+        const sh = this.ships.get(m.id);
+        if (sh && !(sh.fuseT > 0)) { sh.fuseT = BOARD.fuse; G.hud.msg('🔥 Um aliado acendeu o barril de pólvora de um navio!'); if (this._isHost()) G.net.send({ t: 'naval', k: 'fuse', id: m.id }); }
+        break;
+      }
+      case 'sunk': { const s = this.ships.get(m.id); if (s && s.sinkT <= 0) { s.sinkT = 0.01; s.hp = 0; drawShipHp(s.data, 0); } this._onSunk(s); break; }
       case 'crates': if (!this._isHost()) this._applyCrates(m.c || []); break;
       case 'take': if (this._isHost() && typeof m.id === 'string') this._giveCrate(m.id, m.from); break;
       case 'took': {
@@ -766,7 +1261,7 @@ export class Naval {
           if (!s) s = this._spawnShip(st);
           s.net = { x: st.x, z: st.z, yaw: st.yaw };
           if (st.hp < s.hp) this._shipHitFx(s, null);
-          s.hp = st.hp; s.max = st.max; s.side = st.side;
+          s.hp = st.hp; s.max = st.max; s.side = st.side; this._setPlank(s, st.pk || 0);
           if (st.sink > 0 && s.sinkT <= 0) s.sinkT = st.sink;
           drawShipHp(s.data, s.hp / s.max);
         }
@@ -804,7 +1299,7 @@ export class Naval {
     if (host && this.active) {
       this.battleT += dt;
       if (this.battleT > NAVAL.maxDuration) for (const s of this.ships.values()) if (!s.retreat) { s.retreat = true; G.hud.msg('Os piratas estão fugindo!'); }
-      for (const s of this.ships.values()) if (s.sinkT <= 0) this._shipAI(s, dt);
+      for (const s of this.ships.values()) if (s.sinkT <= 0) { this._shipAI(s, dt); this._crewCheck(s, dt); }
       for (const s of [...this.ships.values()]) {
         const far = Math.hypot(s.x - G.boat.x, s.z - G.boat.z) > 260;
         if (s.sinkT > 17 || (s.retreat && far)) this._removeShip(s);
@@ -820,6 +1315,7 @@ export class Naval {
       }
     }
     this.updateBalls(dt);
+    this._updateFuses(dt);
     this._updateCrates(dt, t);
     this.reload = Math.max(0, this.reload - dt);
 
@@ -827,16 +1323,18 @@ export class Naval {
     for (const piece of this.cannons) {
       const c = this._nodes(piece); if (!c) continue;
       if (c.recoil > 0) c.recoil = Math.max(0, c.recoil - dt * 3);
-      c.barrel.position.z = 0.62 - c.recoil * 0.25;
+      c.barrel.position.z = (c.base ?? 0.62) - c.recoil * 0.25;
     }
     if (this.manning) this._updateManning(dt);
-    this.flames.update(dt); this.smoke.update(dt); this.splash.update(dt); this.boom.update(dt);
+    this.flames.update(dt); this.smoke.update(dt); this.splash.update(dt); this.splinters.update(dt); this.boom.update(dt);
+    this._updatePlanks(dt);
+    this._updateFoam(dt);
   }
 
   _updateManning(dt) {
     const G = this.G, inp = G.input, piece = G.boat.pieces.get(this.manning);
     if (!piece || G.player.dead || G.player.downed || !G.player.aboard && !G.player.body.carrier) { this.leave(); return; }
-    const hookT = piece.type === 'gancho';
+    const hookT = piece.type === 'gancho', CT = CANNON_TYPES[piece.type] || CANNON_TYPES.canhao;
     // mira: mouse/setas giram o cano (limitado) e levantam/abaixam
     const keysYaw = ((inp.held('left') || inp.held('camLeft')) ? 1 : 0) - ((inp.held('right') || inp.held('camRight')) ? 1 : 0);
     const keysEl = ((inp.held('forward') || inp.held('camUp')) ? 1 : 0) - ((inp.held('back') || inp.held('camDown')) ? 1 : 0);
@@ -848,7 +1346,7 @@ export class Naval {
     if (this.aimAcc > 0.1) { this.aimAcc = 0; G.net.send({ t: 'naval', k: 'aim', id: piece.id, y: Math.round(this.aimYaw * 100) / 100, e: Math.round(this.aimElev * 100) / 100 }); }
     // trajetória prevista
     const o = new THREE.Vector3(), v = new THREE.Vector3();
-    this._muzzle(piece, o, v, hookT ? HOOK_TURRET.speed : NAVAL.muzzle);
+    this._muzzle(piece, o, v, hookT ? HOOK_TURRET.speed : CT.speed);
     const pts = this.pathGeo.attributes.position, p = o.clone(), vel = v.clone(), step = hookT ? 0.035 : 0.06;
     let hit = null, n = 0;
     for (; n < pts.count; n++) {
@@ -885,7 +1383,7 @@ export class Naval {
         reticle.dataset.ammo = busy ? 'clique: recolher' : 'ARPÃO PRONTO';
         reticle.classList.toggle('ready', !busy);
       } else {
-        reticle.style.setProperty('--r', (1 - this.reload / NAVAL.reload).toFixed(3));
+        reticle.style.setProperty('--r', (1 - this.reload / (this.reloadMax || NAVAL.reload)).toFixed(3));
         reticle.dataset.ammo = this.reload > 0 ? `recarregando ${Math.ceil(this.reload)}s` : 'PRONTO';
         reticle.classList.toggle('ready', this.reload <= 0);
       }

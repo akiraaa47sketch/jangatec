@@ -1,4 +1,4 @@
-# PROJECT_MAP — Maré Alta (guia rápido para analisar o código sem ler tudo)
+# PROJECT_MAP — Jangatec (guia rápido para analisar o código sem ler tudo)
 
 > **Como usar (humano ou IA):** leia ESTE arquivo primeiro; abra só o módulo da tabela "Onde mexer".
 > Para atualizar o índice (seção 10): `python3 tools/map-index.py` e cole o resultado na seção 10.
@@ -24,11 +24,14 @@ Regra: **leituras de input (`mouse.dx`, `hit()`) só valem até `endFrame`** —
 | Atributos/raridade/dano de arma | `systems/combat.js` → `WEAPONS` |
 | Loot por região/caixa | `systems/loot.js` → `LOOT_CONFIG`, `WORLD_LOOT_PARAMS` |
 | Modelo/pose de arma em 1ª pessoa | `player/viewmodel-parts.js` → `SPECS.<id>` (hold, gripR/gripL, ads, muzzle, parts) |
-| Animação 1ª pessoa (recarga, golpe, bob, sprint, nado…) | `player/viewmodel.js` (`reloadPose/reloadHand`, `SWINGS`, `applyOverrides`) |
+| Animação 1ª pessoa (recarga, golpe, bob, sprint, nado…) | `player/viewmodel.js` (`reloadPose/reloadHand`, golpes em arco `ARCS`/`arcPose`, `applyOverrides`) |
+| Revólver: tambor, bala a bala / speedloader | modelo `buildCylinder` em `viewmodel-parts.js`; tempos `REV` + planos em `combat.js` (`startReload`); animação `revTimeline`/`revHand`/`updateCylinder` em `viewmodel.js` (debug: `debug.revMode = 'single'\|'speed'`, `debug.revN`) |
 | Câmera 1ª/3ª pessoa, mira, FOV | `player/player.js` → `updateFirstPersonCamera` / `updateCamera` |
-| Movimento, pulo, parkour (mantle) | `player/player.js` → `update`, `tryMantle` |
+| Movimento, pulo, parkour (borda no ar, vault, deslize, rolamento) | `player/player.js` → `MOVE`, `update`, `tryJump`, `tryMantle`, `startSlide`, `onLand` |
+| Combate corpo a corpo (golpes, investida, defesa que rebate, chute, esquiva, pederneira) e IA de luta dos inimigos | `systems/melee.js` → `MELEE` (tempos), `MOVES` (repertório por tipo), `STRIKE` (quando o golpe deles acerta), `enemyTick` |
+| Dano de arma de fogo (cabeça, queda com distância, dispersão andando) | `systems/combat.js` → `FALLOFF`, `HEADSHOT`, `fire` |
 | Modelo 3ª pessoa / animações Mixamo | `player/castaway.js`, `player/model.js` (placeholder + remotos) |
-| Construção física (pegar/girar/soldar) | `build/build.js` (+ `world/physics.js` p/ corpos e juntas) |
+| Construção física (pegar/girar/soldar) | `build/build.js` (+ `build/weldgraph.js` solda em grafo/fatias, `world/physics.js` p/ corpos e juntas) |
 | Peças do barco | `boat/pieces.js` (catálogo) e `boat/boat.js` |
 | Inimigos / piratas | `systems/enemies.js` → `ENEMY_TYPES`, FSM em `think`, piratas `updatePirate*` |
 | Mundo procedural / ilhas / caixas | `world/world.js` (`makeChunk`, `makeIsland`) |
@@ -57,7 +60,7 @@ Convenção das armas: origem na empunhadura, cano em **-Z**, +Y cima, +X direit
 - `camPitch` positivo = olhar para BAIXO. Frente da câmera = `(-sin yaw, -sin pitch, -cos yaw)`.
 - Quem está a bordo é filho de `boat.group`; posições a bordo trafegam na rede em coordenadas locais do barco.
 - Geração por chunk consome o RNG sempre na mesma ordem (determinismo por seed).
-- Arquivos com **CRLF**: `systems/combat.js`, `player/castaway.js`, `build/build.js`, `systems/loot.js` — ao editar por script, preserve.
+- Arquivos com **CRLF**: `systems/combat.js`, `player/castaway.js`, `systems/loot.js` — ao editar por script, preserve.
 - Abrir `index.html` por `file://` não funciona (ES modules): use o servidor do Vite.
 
 ## 6b. Gráficos (convenções)
@@ -75,6 +78,7 @@ Convenção das armas: origem na empunhadura, cano em **-Z**, +Y cima, +X direit
 ## 7. Rede (resumo)
 Cliente→servidor: `join`, `state` (posição/yaw/a bordo/nadando/vel/morto), `boat` (só host), `physics` (só host), `sail`, `sail-install`, `carry`, `place`, `weld`, `unweld`, `crate:open/take`, `add/remove/collect`.
 Servidor→cliente: `welcome`, `full`, `snap` (jogadores+barco), e reenvios dos itens acima.
+**Lobby:** sala criada pelo menu (`join` com `create`) nasce com `room.lobby = true`; `welcome.lobby` traz `{host, max, players:[{id,name,ap}]}` e o menu abre `#lobbyModal` em vez de iniciar. Atualizações chegam por `lobby`; o capitão manda `lobby:start` e o servidor responde a todos `lobby:go` com `at` (hora do servidor, +1,5 s). Cada cliente espera até `at` (`serverNow()` em `core/util.js`) e chama `start()` → cutscene começa junta, já com os passageiros do lobby (`G.net.lobbyPlayers`). Quem entra depois do início vai direto para a partida.
 **Não sincronizado ainda:** inimigos, dano, inventário, arma equipada e ataques (cada cliente simula os seus).
 Jogadores remotos usam `makeHumanoid` (sem arma). Para mostrar ataque/arma dos outros: enviar `weaponId` + evento de ataque em `net.update` e animar o remoto.
 

@@ -1,7 +1,15 @@
 // Sons do jogo sintetizados na hora (WebAudio, sem arquivos): combate corpo a corpo, tiros por tipo
 // de arma, recarga, canhão, explosões, água, passos, trovão, caixotes, itens, morteiro e o ambiente
 // (mar e vento, que aumenta na tempestade). Posicionais simples: volume cai com a distância.
-let ctx = null, out = null, noiseBuf = null, volume = 1;
+let ctx = null, out = null, noiseBuf = null, volume = 1, verb = null;
+// resposta de impulso sintética (ruído estéreo decaindo) para a reverberação
+function impulse(sec, decay) {
+  const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+  return b;
+}
+// acesso ao motor de áudio para módulos que montam sons longos (trilha da cutscene)
+export function audioCore() { return ac() ? { ctx, out, noiseBuf, impulse, volume } : null; }
 try { const v = parseFloat(localStorage.getItem('jangatec-sfx')); if (Number.isFinite(v)) volume = v; } catch { /* ok */ }
 export function setSfxVolume(v) { volume = v; try { localStorage.setItem('jangatec-sfx', String(v)); } catch { /* ok */ } if (out) out.gain.value = 0.5 * v; }
 export const sfxVolume = () => volume;
@@ -13,11 +21,31 @@ function ac() {
     out = ctx.createGain(); out.gain.value = 0.5 * volume;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14;
     out.connect(comp); comp.connect(ctx.destination);
+    // ar livre: um pouco de reverberação em tudo (o som ganha espaço em vez de soar "seco")
+    verb = ctx.createConvolver(); verb.buffer = impulse(1.7, 3.2);
+    const wet = ctx.createGain(); wet.gain.value = 0.16;
+    out.connect(verb); verb.connect(wet); wet.connect(comp);
+    loadSamples();
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
+}
+// Sons gravados (arquivos em public/sounds). Carregam quando o áudio liga; até lá usa o sintetizado.
+const SAMPLE_URLS = { sniper: './sounds/sniper.mp3', pistolReload: './sounds/pistol-reload.mp3', pistol: './sounds/pistol-shot.mp3' };
+const samples = {};
+function loadSamples() {
+  for (const [k, url] of Object.entries(SAMPLE_URLS)) {
+    fetch(url).then((r) => r.arrayBuffer()).then((data) => ctx.decodeAudioData(data))
+      .then((buf) => { samples[k] = buf; }).catch(() => { /* sem arquivo: fica o sintetizado */ });
+  }
+}
+function playSample(name, dest, rate = 1) {
+  const buf = samples[name]; if (!buf) return false;
+  const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+  s.connect(dest); s.start();
+  return true;
 }
 const env = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); };
 function noise(t, dur, type, f0, f1, q, peak, dest) {
@@ -54,19 +82,34 @@ function metal(pos, base, vol, ring) {
   noise(t, 0.05, 'bandpass', 1800, 900, 1.5, 0.35, b);
 }
 export const sfx = {
-  swing(pos, heavy = false) { // corte no ar
+  swing(pos, heavy = false) { // corte no ar: "vush" que sobe e desce (doppler) + cauda de ar
     const b = bus(pos, heavy ? 0.55 : 0.4); if (!b) return;
-    const t = ctx.currentTime, d = heavy ? 0.32 : 0.2;
-    noise(t, d, 'bandpass', heavy ? 500 : 900, heavy ? 2200 : 3600, 2.2, 0.7, b);
+    const t = ctx.currentTime, d = heavy ? 0.32 : 0.2, r = 0.9 + Math.random() * 0.2;
+    noise(t, d * 0.55, 'bandpass', (heavy ? 450 : 800) * r, (heavy ? 2400 : 3800) * r, 2.4, 0.7, b);
+    noise(t + d * 0.45, d * 0.6, 'bandpass', (heavy ? 2400 : 3800) * r, (heavy ? 700 : 1200) * r, 2, 0.45, b);
+    if (heavy) tone(t, 95, d, 0.18, b, 'sine', 0.7);
   },
   clash(pos) { metal(pos, 920, 0.9, 0.9); },          // espada com espada
   parry(pos) { metal(pos, 1300, 1, 1.4); tone(ctx.currentTime, 2600, 0.6, 0.06, bus(pos, 1) || out); },
   block(pos) { metal(pos, 640, 0.7, 0.35); },
-  hit(pos, heavy = false) { // lâmina na carne / pancada
-    const b = bus(pos, heavy ? 0.9 : 0.65); if (!b) return;
+  // aviso de parry: brilho curto e agudo na hora certa de defender
+  glint(pos) { const b = bus(pos, 0.35, 14); if (!b) return; const t = ctx.currentTime; tone(t, 3100, 0.09, 0.25, b, 'triangle', 1.05); tone(t, 4650, 0.06, 0.12, b, 'sine'); },
+  // riposta / golpe de misericórdia: pancada grave + lâmina rasgando
+  riposte(pos) {
+    const b = bus(pos, 1); if (!b) return;
     const t = ctx.currentTime;
-    tone(t, heavy ? 95 : 130, heavy ? 0.22 : 0.14, 0.7, b, 'sine', 0.5);
-    noise(t, heavy ? 0.16 : 0.1, 'lowpass', 2400, 500, 0.8, 0.55, b);
+    tone(t, 70, 0.32, 1, b, 'sine', 0.45); tone(t, 160, 0.16, 0.5, b, 'triangle', 0.5);
+    noise(t, 0.22, 'lowpass', 3200, 400, 0.8, 0.8, b); noise(t + 0.02, 0.18, 'bandpass', 2600, 900, 1.4, 0.4, b);
+  },
+  // esquiva perfeita: "vush" grave passando rente
+  perfectDodge(pos) { const b = bus(pos, 0.6); if (!b) return; const t = ctx.currentTime; noise(t, 0.35, 'bandpass', 2400, 500, 2, 0.7, b); tone(t, 900, 0.3, 0.08, b, 'sine', 0.5); },
+  hit(pos, heavy = false) { // lâmina na carne / pancada: estalo + corpo grave + "crunch"
+    const b = bus(pos, heavy ? 0.9 : 0.65); if (!b) return;
+    const t = ctx.currentTime, r = 0.92 + Math.random() * 0.16;
+    noise(t, 0.025, 'highpass', 3800, 2400, 0.7, 0.7, b);                         // estalo do contato
+    tone(t, (heavy ? 90 : 125) * r, heavy ? 0.24 : 0.15, 0.8, b, 'sine', 0.45);    // soco grave
+    noise(t + 0.005, heavy ? 0.18 : 0.11, 'lowpass', 2600 * r, 420, 0.9, 0.6, b);  // corpo
+    noise(t + 0.01, heavy ? 0.09 : 0.06, 'bandpass', 1100 * r, 600, 2.5, 0.45, b); // crunch
   },
   kick(pos) { // chute: baque surdo
     const b = bus(pos, 0.8); if (!b) return;
@@ -85,6 +128,8 @@ export const sfx = {
   gun(pos, kind = 'pistol') {
     const big = { pistol: 0.75, revolver: 0.95, rifle: 0.9, shotgun: 1.15, sniper: 1.25 }[kind] || 0.8;
     const b = bus(pos, big, 120); if (!b) return;
+    if (kind === 'sniper' && playSample('sniper', b, 0.97 + Math.random() * 0.06)) return; // tiro gravado (já tem eco)
+    if (kind === 'pistol' && playSample('pistol', b, 0.96 + Math.random() * 0.08)) return; // tiro gravado da pistola
     const t = ctx.currentTime;
     noise(t, 0.05, 'highpass', 2500, 1200, 0.7, 0.9, b);                     // estalo
     noise(t, 0.12 + big * 0.18, 'lowpass', 4200 * big, 260, 0.8, 0.9, b);   // corpo do tiro
@@ -99,6 +144,12 @@ export const sfx = {
   click(pos, f = 1) { // pecinhas de metal da recarga (sai, entra, trava)
     const b = bus(pos, 0.55); if (!b) return; const t = ctx.currentTime;
     noise(t, 0.035, 'bandpass', 3200 * f, 2200 * f, 3, 0.8, b); tone(t, 1300 * f, 0.05, 0.25, b, 'triangle', 0.7);
+  },
+  // recarga gravada (tira o carregador, põe o novo, puxa o ferrolho); false = arquivo não carregou
+  reload(pos, kind) {
+    if (kind !== 'pistola') return false;
+    const b = bus(pos, 0.8); if (!b) return true;
+    return playSample('pistolReload', b);
   },
   bolt(pos) { const t0 = ctx && ctx.currentTime; this.click(pos, 0.8); setTimeout(() => this.click(pos, 1.1), 180); void t0; },
   shell(pos) { this.click(pos, 0.6); setTimeout(() => this.click(pos, 0.9), 90); },
@@ -147,11 +198,29 @@ export const sfx = {
     noise(t, 0.12, 'highpass', 1500, 600, 0.7, near * 0.8, b);
     noise(t + 0.05, 2.8, 'lowpass', 500, 60, 0.6, 1, b); tone(t + 0.05, 42, 2.2, 0.6, b, 'sine', 0.7);
   },
-  crate() { const b = bus(null, 0.45); if (!b) return; const t = ctx.currentTime; tone(t, 220, 0.4, 0.25, b, 'sawtooth', 1.6); noise(t, 0.25, 'bandpass', 700, 1100, 3, 0.5, b); tone(t + 0.3, 110, 0.12, 0.5, b, 'sine', 0.6); },
-  pickup() { const b = bus(null, 0.35); if (!b) return; const t = ctx.currentTime; tone(t, 880, 0.12, 0.35, b, 'triangle'); tone(t + 0.08, 1320, 0.2, 0.3, b, 'triangle'); },
+  // baú abrindo: trinco de metal, dobradiça rangendo enquanto a tampa sobe, tampa batendo atrás + brilho
+  crate() {
+    const b = bus(null, 0.5); if (!b) return; const t = ctx.currentTime;
+    noise(t, 0.03, 'bandpass', 3400, 2600, 4, 0.8, b); tone(t, 1900, 0.06, 0.25, b, 'triangle', 0.8);          // trinco
+    for (let i = 0; i < 5; i++) tone(t + 0.07 + i * 0.045, 260 + i * 38 + Math.random() * 20, 0.07, 0.16, b, 'sawtooth', 1.25); // rangido
+    noise(t + 0.08, 0.26, 'bandpass', 600, 1300, 4, 0.35, b);
+    tone(t + 0.34, 120, 0.16, 0.6, b, 'sine', 0.55); noise(t + 0.34, 0.12, 'lowpass', 1400, 250, 0.8, 0.55, b); // tampa batendo
+    for (const [dt, f] of [[0.42, 1568], [0.5, 2093], [0.58, 2637]]) tone(t + dt, f, 0.35, 0.09, b, 'sine');   // brilho do tesouro
+  },
+  pickup() { // pegou item: dois toques brilhantes com um "pling" de metal
+    const b = bus(null, 0.35); if (!b) return; const t = ctx.currentTime;
+    tone(t, 988, 0.1, 0.32, b, 'triangle'); tone(t + 0.07, 1480, 0.22, 0.28, b, 'triangle'); tone(t + 0.07, 2960, 0.12, 0.06, b, 'sine');
+    noise(t, 0.04, 'highpass', 5000, 3000, 0.7, 0.15, b);
+  },
+  uiOpen() { const b = bus(null, 0.25); if (!b) return; const t = ctx.currentTime; noise(t, 0.12, 'bandpass', 900, 2400, 2, 0.35, b); tone(t + 0.04, 520, 0.08, 0.2, b, 'triangle', 1.4); },
+  uiClose() { const b = bus(null, 0.22); if (!b) return; const t = ctx.currentTime; noise(t, 0.1, 'bandpass', 2400, 800, 2, 0.3, b); tone(t + 0.03, 640, 0.07, 0.18, b, 'triangle', 0.7); },
   hammer(pos) { const b = bus(pos, 0.6); if (!b) return; const t = ctx.currentTime; tone(t, 180, 0.1, 0.8, b, 'square', 0.5); noise(t, 0.08, 'bandpass', 1200, 700, 2, 0.6, b); },
   hurt() { const b = bus(null, 0.5); if (!b) return; const t = ctx.currentTime; tone(t, 120, 0.18, 0.7, b, 'sine', 0.6); noise(t, 0.08, 'lowpass', 1200, 300, 0.8, 0.5, b); },
-  enemyDown(pos) { const b = bus(pos, 0.6); if (!b) return; const t = ctx.currentTime; tone(t, 300, 0.35, 0.3, b, 'triangle', 0.35); noise(t + 0.1, 0.25, 'lowpass', 1500, 200, 0.7, 0.5, b); },
+  enemyDown(pos) { // inimigo caindo: suspiro descendo + corpo batendo no chão
+    const b = bus(pos, 0.6); if (!b) return; const t = ctx.currentTime;
+    tone(t, 300, 0.35, 0.3, b, 'triangle', 0.35); noise(t + 0.1, 0.25, 'lowpass', 1500, 200, 0.7, 0.5, b);
+    tone(t + 0.32, 70, 0.18, 0.55, b, 'sine', 0.6); noise(t + 0.32, 0.14, 'lowpass', 900, 160, 0.8, 0.45, b);
+  },
   hookThrow(pos) { const b = bus(pos, 0.5); if (!b) return; noise(ctx.currentTime, 0.35, 'bandpass', 600, 2400, 2.5, 0.6, b); },
   hookHit(pos) { metal(pos, 760, 0.6, 0.3); },
   winch(pos, dur = 0.8) { // catraca do guincho puxando
@@ -181,4 +250,48 @@ export function ambience(strength = 0, sea = 1) {
   amb.sea.fl.frequency.setTargetAtTime(320 + 300 * surge + 400 * strength, now, 0.3);
   amb.wind.g.gain.setTargetAtTime(0.012 + 0.07 * strength, now, 0.5);
   amb.wind.fl.frequency.setTargetAtTime(500 + 500 * Math.sin(amb.t * 0.31) ** 2 + 600 * strength, now, 0.5);
+}
+
+// ---------- cutscene de abertura: rotor do helicóptero e zumbido no ouvido ----------
+// rotor: ruído grave pulsando (o "tuc-tuc" das pás). heliRotor(on 0..1, rate = pulsos/s)
+let rotor = null;
+export function heliRotor(level = 0, rate = 9) {
+  if (!ac()) return;
+  if (!rotor) {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 380; fl.Q.value = 0.9;
+    const g = ctx.createGain(); g.gain.value = 0;
+    const lfo = ctx.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = rate;
+    const depth = ctx.createGain(); depth.gain.value = 0;
+    const pulse = ctx.createGain(); pulse.gain.value = 0.5; // ganho base que o LFO modula
+    lfo.connect(depth); depth.connect(pulse.gain);
+    const hum = ctx.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 62;
+    const humG = ctx.createGain(); humG.gain.value = 0;
+    s.connect(fl); fl.connect(pulse); pulse.connect(g); hum.connect(humG); humG.connect(g); g.connect(out);
+    s.start(); lfo.start(); hum.start();
+    rotor = { g, lfo, depth, fl, humG, hum };
+  }
+  const now = ctx.currentTime, v = Math.max(0, level) * (volume > 0 ? 1 : 0);
+  rotor.g.gain.setTargetAtTime(v * 0.55, now, 0.15);
+  rotor.depth.gain.setTargetAtTime(0.5, now, 0.1);
+  rotor.lfo.frequency.setTargetAtTime(Math.max(0.5, rate), now, 0.25);
+  rotor.humG.gain.setTargetAtTime(v * 0.12, now, 0.2);
+  rotor.hum.frequency.setTargetAtTime(40 + rate * 2.4, now, 0.3);
+  rotor.fl.frequency.setTargetAtTime(240 + rate * 22, now, 0.3);
+}
+// zumbido agudo depois do acidente (some aos poucos)
+export function earRing(dur = 5) {
+  const b = bus(null, 0.22); if (!b) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 3900;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(b); o.start(t); o.stop(t + dur + 0.1);
+}
+// pancada da queda + estilhaços de metal
+export function heliCrash() {
+  const b = bus(null, 1); if (!b) return;
+  const t = ctx.currentTime;
+  tone(t, 55, 1.2, 1, b, 'sine', 0.5);
+  noise(t, 1.6, 'lowpass', 2200, 90, 0.7, 1, b);
+  for (let i = 0; i < 5; i++) setTimeout(() => metal(null, 300 + Math.random() * 500, 0.5, 0.5), 80 + i * 120 + Math.random() * 80);
 }

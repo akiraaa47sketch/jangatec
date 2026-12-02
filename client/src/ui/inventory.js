@@ -2,21 +2,22 @@
 // barra e todos os itens). Arraste para organizar: arma na barra, troca de slot, tira da barra; arraste
 // para a faixa "Largar" (ou para fora do painel) para soltar no chão. Clique num item para ver detalhes
 // e usar/equipar/largar. Funciona com mouse e toque (pointer events). Abre com [Tab].
-import { WEAPONS } from '../systems/combat.js';
+import { WEAPONS, RAR_NAME } from '../systems/combat.js';
 import { ITEM_NAMES } from '../systems/survival.js';
 import { keyOf } from '../core/keybinds.js';
 
 const $ = (id) => document.getElementById(id);
 const RARITY = ['', '#b9c0c4', '#6fdc8c', '#5fb4ff', '#c58bff', '#ffc94d'];
-const ICON = { bandagem: '✚', kit: '♥', municao: '•', cartucho: '▮', bala_canhao: '●', canhao: '⊛', gancho: '⚓', barra_proteina: 'P', energetico: 'E', chocolate: 'C', peixe: '~', metal: '▤' };
+const ICON = { colete: '⛨', bandagem: '✚', kit: '♥', municao: '•', cartucho: '▮', bala_canhao: '●', canhao: '⊛', canhao_ferro: '◉', gancho: '⚓', barra_proteina: 'P', energetico: 'E', chocolate: 'C', peixe: '~', metal: '▤' };
 const DESC = {
+  colete: 'Colete balístico: vestido, corta METADE do dano de tiros (só projéteis). Não se gasta. Um extra pode ser largado para um aliado.',
   bandagem: 'Recupera 30 de vida.', kit: 'Recupera toda a vida.', municao: 'Munição de pistola, revólver e rifles.',
-  cartucho: 'Cartuchos de escopeta.', bala_canhao: 'Munição dos canhões da jangada.', canhao: 'Instale a bordo, num ponto livre.',
+  cartucho: 'Cartuchos de escopeta.', bala_canhao: 'Munição dos canhões da jangada.', canhao: 'Instale a bordo, num ponto livre.', canhao_ferro: 'Canhão de verdade: recarrega mais rápido e bate quase 2× mais forte. Instale a bordo.',
   gancho: 'Torreta-arpão: carregue e solde na jangada.', barra_proteina: '+25% de dano por 4 min.', energetico: 'Estamina gasta pela metade por 4 min.',
   chocolate: 'Regenera vida por 4 min.', peixe: 'Recupera 20 de vida.', metal: 'Material.',
 };
 const USABLE = { bandagem: 'bandage', kit: 'medkit', barra_proteina: 'food1', energetico: 'food2', chocolate: 'food3', peixe: 'food4' };
-const ORDER = ['bandagem', 'kit', 'peixe', 'barra_proteina', 'energetico', 'chocolate', 'municao', 'cartucho', 'bala_canhao', 'canhao', 'metal'];
+const ORDER = ['colete', 'bandagem', 'kit', 'peixe', 'barra_proteina', 'energetico', 'chocolate', 'municao', 'cartucho', 'bala_canhao', 'canhao', 'canhao_ferro', 'metal'];
 const wOf = (id) => WEAPONS.find((w) => w.id === id);
 const short = (nome) => nome.replace(/ (com|de|improvisado|reforçado|pirata).*$/i, '').replace(/^Rifle de precisão$/, 'Precisão');
 
@@ -59,8 +60,8 @@ export class Inventory {
     const c = this.G.combat, inv = this.G.survival.inv;
     if (kind === 'w') {
       const w = wOf(id), ammo = w.ammo || w.noReload ? `<em>${c.mags[id] || 0}</em>` : '';
-      return `<div class="inv-item w${id === c.weaponId ? ' eq' : ''}${this.sel && this.sel.id === id ? ' sel' : ''}" data-kind="w" data-id="${id}" style="--rar:${RARITY[w.stars]}" ${extra}>` +
-        `<span class="nm">${short(w.nome)}</span><span class="st">${'★'.repeat(w.stars)}</span>${ammo}</div>`;
+      return `<div class="inv-item w${id === c.weaponId ? ' eq' : ''}${this.sel && this.sel.id === id ? ' sel' : ''}" data-kind="w" data-id="${id}" style="--rar:${RARITY[c.rarOf(id)]}" ${extra}>` +
+        `<span class="nm">${short(w.nome)}</span><span class="st">${'★'.repeat(c.rarOf(id))}</span>${ammo}</div>`;
     }
     return `<div class="inv-item i${this.sel && this.sel.id === id ? ' sel' : ''}" data-kind="i" data-id="${id}" ${extra}>` +
       `<span class="ic">${ICON[id] || '■'}</span><span class="nm">${ITEM_NAMES[id] || id}</span><em>${inv[id]}</em></div>`;
@@ -80,13 +81,13 @@ export class Inventory {
     if (!s || (s.kind === 'w' ? !c.owned.has(s.id) : !(inv[s.id] > 0))) { this.sel = null; box.innerHTML = '<p class="inv-tip">Clique num item para ver detalhes. Arraste para organizar a barra rápida, ou para a faixa abaixo para largar no chão.</p>'; return; }
     let html;
     if (s.kind === 'w') {
-      const w = wOf(s.id), stats = w.noReload ? `Dano ${w.dmg} · ${c.mags[s.id] || 0} balas · sem recarga (gira antes de atirar)` : w.ammo ? `Dano ${w.dmg}${w.pellets > 1 ? '×' + w.pellets : ''} · pente ${w.mag} · ${ITEM_NAMES[w.ammo]}` : w.tool ? 'Ferramenta' : `Corpo a corpo · dano ${w.dmg}`;
-      html = `<div class="inv-dh"><b style="color:${RARITY[w.stars]}">${w.nome}</b><span>${'★'.repeat(w.stars)}</span></div><p>${stats}</p>` +
+      const w = wOf(s.id), r = c.rarOf(s.id), dm = Math.round(c.dmgOf(w)), stats = w.noReload ? `Dano ${dm} · ${c.mags[s.id] || 0} balas · sem recarga (gira antes de atirar)` : w.ammo ? `Dano ${dm}${w.pellets > 1 ? '×' + w.pellets : ''} · pente ${w.mag} · ${ITEM_NAMES[w.ammo]}` : w.tool ? 'Ferramenta' : `Corpo a corpo · dano ${dm}`;
+      html = `<div class="inv-dh"><b style="color:${RARITY[r]}">${w.nome}</b><span title="${RAR_NAME[r]}">${'★'.repeat(r)}${'☆'.repeat(4 - r)}</span></div><p>${stats}</p>` +
         `<div class="inv-btns">${s.id === c.weaponId ? '' : '<button type="button" data-do="equip">Equipar</button>'}<button type="button" data-do="drop">Largar</button></div>`;
     } else {
       const n = inv[s.id];
       html = `<div class="inv-dh"><b>${ITEM_NAMES[s.id] || s.id}</b><span>× ${n}</span></div><p>${DESC[s.id] || ''}${USABLE[s.id] ? ` Tecla: <kbd>${keyOf(USABLE[s.id])}</kbd>` : ''}</p>` +
-        `<div class="inv-btns">${USABLE[s.id] ? '<button type="button" data-do="use">Usar</button>' : ''}<button type="button" data-do="drop1">Largar 1</button>${n > 1 ? '<button type="button" data-do="dropAll">Largar tudo</button>' : ''}</div>`;
+        `<div class="inv-btns">${USABLE[s.id] || s.id === 'colete' ? `<button type="button" data-do="use">${s.id === 'colete' ? 'Vestir' : 'Usar'}</button>` : ''}<button type="button" data-do="drop1">Largar 1</button>${n > 1 ? '<button type="button" data-do="dropAll">Largar tudo</button>' : ''}</div>`;
     }
     box.innerHTML = html;
     for (const b of box.querySelectorAll('[data-do]')) b.onclick = () => this.action(b.dataset.do);
@@ -106,7 +107,8 @@ export class Inventory {
   // ---------- largar ----------
   dropWeapon(id) {
     const G = this.G, w = wOf(id), n = w && w.noReload ? G.combat.mags[id] || 0 : 1; // minigun leva as balas junto
-    if (G.combat.removeWeapon(id) && n > 0) G.drops.drop({ ['arma_' + id]: n });
+    const rar = G.combat.rarOf(id); // a arma largada guarda as estrelas
+    if (G.combat.removeWeapon(id) && n > 0) G.drops.drop({ [`arma_${id}_r${rar}`]: n });
   }
   dropItem(id, n) {
     const k = this.G.survival.take(id, n);
