@@ -228,7 +228,7 @@ function handle(ws, m) {
     case 'pdmg': { // dano do inimigo (no host) num aliado: vai só para ele
       if (room.hostId !== ws.id) break;
       const target = room.players.get(m.to);
-      if (target) send(target.ws, { t: 'pdmg', to: m.to, dmg: Math.min(200, +m.dmg || 0), src: String(m.src || '').slice(0, 30), eid: typeof m.eid === 'string' ? m.eid.slice(0, 80) : null, ex: +m.ex || 0, ez: +m.ez || 0, k: m.k === 'kick' || m.k === 'melee' ? m.k : 'shot', h: m.h ? 1 : 0 });
+      if (target) send(target.ws, { t: 'pdmg', to: m.to, dmg: Math.min(200, +m.dmg || 0), src: String(m.src || '').slice(0, 30), eid: typeof m.eid === 'string' ? m.eid.slice(0, 80) : null, ex: +m.ex || 0, ez: +m.ez || 0, k: m.k === 'kick' || m.k === 'melee' ? m.k : 'shot', h: m.h ? 1 : 0, u: m.u ? 1 : 0 });
       break;
     }
     case 'prop': { // prop do loot (torreta-arpão) criado por um jogador: todos criam igual

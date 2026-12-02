@@ -41,7 +41,7 @@ export class EnemyNet {
       const flags = (e.pirate ? 1 : 0) | (e.state === 'approach' ? 2 : 0) | (e.ghost ? 4 : 0) | (ab ? 8 : 0) | (e.spinning > 0 ? 16 : 0) | (e.burstLeft > 0 ? 32 : 0) | (e.heat > 0.5 ? 64 : 0);
       const wind = ms.state === 'windup' && mv.wind ? r2(1 - ms.t / mv.wind) : 0;
       l.push([e.id, e.type, r1(x), r2(y), r1(z), r2(yaw), Math.max(0, POSES.indexOf(e.netPose || 'walk')), r2(e.netProg || 0), r1(e.netSpd || 0),
-        Math.round(e.hp), flags, Math.max(0, MS.indexOf(ms.state || 'idle')), (mv.heavy ? 1 : 0) | (mv.kick ? 2 : 0), wind, r2(Math.max(0, ms.t || 0)), Math.round(e.max || e.hp)]);
+        Math.round(e.hp), flags, Math.max(0, MS.indexOf(ms.state || 'idle')), (mv.heavy ? 1 : 0) | (mv.kick ? 2 : 0) | (mv.unblock ? 4 : 0), wind, r2(Math.max(0, ms.t || 0)), Math.round(e.max || e.hp)]);
     }
     net.send({ t: 'ens', l });
   }
@@ -67,7 +67,7 @@ export class EnemyNet {
       e.netPose = POSES[pose] || 'walk'; e.netProg = prog; e.netSpd = spd;
       e.hp = hp; e.max = max || e.max; e.pirate = !!(flags & 1); e.seen = now;
       const ms = e.m || (e.m = {});
-      ms.state = MS[msi] || 'idle'; ms.t = mst; ms.move = { heavy: !!(mvf & 1), kick: !!(mvf & 2), wind: 0.3 }; ms.wind = wind;
+      ms.state = MS[msi] || 'idle'; ms.t = mst; ms.move = { heavy: !!(mvf & 1), kick: !!(mvf & 2), unblock: !!(mvf & 4), wind: 0.3 }; ms.wind = wind;
       if (flags & 2) { if (!e.raft) { e.raft = E._makePirateRaft(); G.scene.add(e.raft); } }
       else if (e.raft) E._removeRaft(e);
       e.rafting = !!(flags & 2); e.spinFlag = !!(flags & 16); e.fireFlag = !!(flags & 32); if (flags & 64) e.heat = Math.max(e.heat || 0, 0.8);
@@ -165,7 +165,7 @@ export class EnemyNet {
         const dmg = Math.min(200, +m.dmg || 0), src = String(m.src || 'Inimigo').slice(0, 30);
         const att = E.byId(m.eid) || { body: { pos: new THREE.Vector3(+m.ex || 0, G.player.body.pos.y, +m.ez || 0) }, def: { nome: src }, yaw: 0, m: {} };
         if (m.k === 'kick') G.melee.incomingKick(att, dmg);
-        else if (m.k === 'melee') G.melee.incoming(dmg, src, att, !!m.h);
+        else if (m.k === 'melee') G.melee.incoming(dmg, src, att, !!m.h, !!m.u);
         else G.survival.damage(dmg, src);
         break;
       }
