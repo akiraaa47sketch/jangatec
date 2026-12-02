@@ -635,12 +635,13 @@ export function disposePill(pill) {
 //        | windup | heavyWindup | slam | guard | stagger | dodge | slashR | slashL | thrust | uppercut | spin
 //        | parry | roll | sidestep | crawl | kick | clash
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
 const smooth01 = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 const easeOut3 = (x) => { x = Math.max(0, Math.min(1, x)); return 1 - (1 - x) ** 3; }; // arranque rápido, freia no fim (golpes)
 // Partes animadas: a pose calcula o ALVO e animatePill mistura suavemente do quadro anterior para
 // ele (sem "estalos" ao trocar de pose). Ângulos misturados pelo caminho mais curto (giros de 360°).
 const BLEND_PARTS = ['body', 'armL', 'armR', 'legL', 'legR'];
-const CROUCH_SKIP = ['swim', 'crawl', 'climb', 'vault', 'roll', 'row', 'leap', 'jump', 'sidestep', 'dodge', 'kick', 'spin', 'slide'];
+const CROUCH_SKIP = ['swim', 'crawl', 'climb', 'vault', 'roll', 'row', 'leap', 'jump', 'sidestep', 'dodge', 'kick', 'spin', 'slide', 'lunge'];
 const _snap = new Float32Array(BLEND_PARTS.length * 3 + 2);
 const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 export function animatePill(pill, speed, dt, pose = 'walk', progress = 0) {
@@ -786,16 +787,15 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.armR.rotation.set(-2.6 * k2 + tr, 0.45 * k2, -0.7 * k2); p.armL.rotation.set(-2.25 * k2 - tr, -0.35 * k2, 0.75 * k2);
     p.body.rotation.set(-0.2 * k2 + pulse, 0.85 * k2 + tr, 0.1 * k2); p.body.position.y = BODY_Y - 0.2 * k2 + pulse * 0.5; p.body.position.z = -0.08 * k2;
     p.legL.rotation.set(-0.6 * k2, 0, 0.22 * k2); p.legR.rotation.set(0.5 * k2, 0, -0.22 * k2);
-  } else if (pose === 'heavyStrike') { // PESADO: sobe por cima do ombro → desce na diagonal com tudo, avançando → segura o impacto → volta
-    const u = Math.min(1, progress);
-    const wind = smooth01(u / 0.2), smash = easeOut3((u - 0.2) / 0.24), hold = u < 0.66 ? 1 : 1 - smooth01((u - 0.66) / 0.34);
-    const lerp3 = (a, b, c) => (a + (b - a) * wind) * (1 - smash) + c * smash; // carga → topo → impacto
-    const hop = Math.sin(Math.min(1, u / 0.2) * Math.PI) * 0.06;            // pulinho para tomar impulso
-    p.armR.rotation.set(lerp3(-2.6, -2.95, 0.25) * hold, lerp3(0.45, 0.4, -0.75) * hold, lerp3(-0.7, -0.5, -0.1) * hold);
-    p.armL.rotation.set(lerp3(-2.25, -2.75, 0.05) * hold, lerp3(-0.35, -0.3, -0.35) * hold, lerp3(0.75, 0.55, 0.3) * hold);
-    p.body.rotation.set(lerp3(-0.2, -0.32, 0.6) * hold, lerp3(0.85, 0.7, -0.7) * hold, lerp3(0.1, 0.05, -0.14) * hold);
-    p.body.position.y = BODY_Y + (lerp3(-0.2, -0.05, -0.3) + hop) * hold; p.body.position.z = lerp3(-0.08, -0.05, 0.4) * hold;
-    p.legL.rotation.set(lerp3(-0.6, -0.4, -1.0) * hold, 0, 0.2 * hold); p.legR.rotation.set(lerp3(0.5, 0.35, 0.7) * hold, 0, -0.2 * hold);
+  } else if (pose === 'heavyStrike') { // PESADO: arma por cima da cabeça → desce na frente com tudo e um passo → segura → volta
+    const u = Math.min(1, progress), wind = smooth01(u / 0.2), smash = easeOut3((u - 0.2) / 0.2), rec = smooth01((u - 0.66) / 0.34), on = 1 - rec;
+    const hop = Math.sin(Math.min(1, u / 0.2) * Math.PI) * 0.05;
+    const ax = lerp(lerp(-0.4, -2.75, wind), -0.6, smash); // braço da arma: lá em cima → aponta para a frente e para baixo
+    p.armR.rotation.set(ax * on - 0.35 * rec, 0, (-0.25 * wind * (1 - smash) - 0.1) * on - 0.06 * rec);
+    p.armL.rotation.set(lerp(lerp(-0.3, -2.5, wind), -0.7, smash) * on - 0.3 * rec, 0, (0.3 * wind * (1 - smash) + 0.15) * on + 0.06 * rec);
+    p.body.rotation.set((-0.18 * wind * (1 - smash) + 0.28 * smash) * on, 0, 0);
+    p.body.position.y = BODY_Y + (hop - 0.12 * smash) * on; p.body.position.z = 0.22 * smash * on;
+    p.legL.rotation.set(-0.7 * smash * on, 0, 0.12); p.legR.rotation.set(0.45 * smash * on, 0, -0.12);
   } else if (pose === 'heavyWindup') { // os dois braços para o alto
     const k2 = smooth01(progress);
     p.armR.rotation.set(-2.9 * k2, 0, -0.25 * k2); p.armL.rotation.set(-2.9 * k2, 0, 0.25 * k2);
@@ -821,25 +821,35 @@ function poseTargets(pill, speed, dt, pose, progress) {
     p.body.position.y = BODY_Y - 0.5 * k2; p.body.rotation.set(0.5 * k2, 0, 0);
     p.armR.rotation.set(-0.6 * k2, 0, -0.6 * k2); p.armL.rotation.set(-0.6 * k2, 0, 0.6 * k2);
     p.legL.rotation.set(-1.0 * k2, 0, 0); p.legR.rotation.set(0.6 * k2, 0, 0);
-  } else if (pose === 'slashR' || pose === 'slashL') { // corte horizontal: prepara → corta rápido com passo → acompanha → volta
-    const u = Math.min(1, progress), d = pose === 'slashR' ? 1 : -1;            // slashR: direita→esquerda; slashL: revés
-    const ant = smooth01(u / 0.2), cut = easeOut3((u - 0.16) / 0.3), rec = smooth01((u - 0.62) / 0.38), on = 1 - rec;
-    const yaw = ((-1.45 * ant) * (1 - cut) + 1.35 * cut) * d;                  // braço: puxa para o lado e varre
-    const lunge = Math.sin(Math.min(1, Math.max(0, (u - 0.12) / 0.6)) * Math.PI);
-    p.armR.rotation.set((-0.6 - 0.85 * Math.max(ant, cut)) * on - 0.35 * rec, yaw * on + 0.1 * rec, (-0.35 + 0.35 * cut * d) * on - 0.2 * rec);
-    p.armL.rotation.set((-0.5 - 0.3 * lunge) * on - 0.3 * rec, 0, (0.45 + 0.45 * lunge) * on + 0.2 * rec);
-    p.body.rotation.set((0.08 + 0.16 * lunge) * on, ((0.7 * ant) * (1 - cut) - 0.8 * cut) * d * on, -0.1 * lunge * d * on);
-    p.body.position.z = 0.2 * lunge; p.body.position.y = BODY_Y - 0.1 * lunge;
+  } else if (pose === 'slashR' || pose === 'slashL') { // corte horizontal: braço armado do lado → varre na frente com o tronco e um passo → acompanha → volta
+    // slashR: de fora (direita) para dentro; slashL: revés, do outro lado do peito para fora. O braço reto é a
+    // lâmina; o rotation.z dele (com o braço deitado) é que varre na horizontal.
+    const u = Math.min(1, progress), d = pose === 'slashR' ? 1 : -1;
+    const ant = smooth01(u / 0.2), cut = easeOut3((u - 0.2) / 0.24), rec = smooth01((u - 0.62) / 0.38), on = 1 - rec;
+    const xA = d > 0 ? -1.9 : -1.4, zA = -1.2 * d, zB = 1.15 * d;
+    const ax = lerp(lerp(-0.4, xA, ant), -1.45, cut), az = lerp(lerp(-0.2, zA, ant), zB, cut);
+    p.armR.rotation.set(ax * on - 0.35 * rec, 0, az * on - 0.2 * rec);
+    const step = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.6)) * Math.PI);
+    p.armL.rotation.set((-0.5 - 0.3 * step) * on - 0.3 * rec, 0, (0.5 + 0.4 * step) * on + 0.2 * rec);
+    p.body.rotation.set((0.06 + 0.14 * step) * on, lerp(-0.55 * d * ant, 0.5 * d, cut) * on, -0.08 * step * d * on);
+    p.body.position.z = 0.2 * step; p.body.position.y = BODY_Y - 0.08 * step;
     const front = d > 0 ? p.legL : p.legR, rear = d > 0 ? p.legR : p.legL;
-    front.rotation.set(-0.65 * lunge - 0.05, 0, 0.06 * d); rear.rotation.set(0.45 * lunge, 0, -0.06 * d);
-  } else if (pose === 'thrust') { // estocada: recolhe o braço → dispara à frente com avanço → recolhe
-    const u = Math.min(1, progress), ant = smooth01(u / 0.22), hit = easeOut3((u - 0.2) / 0.22), rec = smooth01((u - 0.6) / 0.4), on = 1 - rec;
-    const ext = hit * on;
-    p.armR.rotation.set((-0.9 - 0.75 * ext) * on - 0.35 * rec, (0.35 * ant * (1 - hit)) * on, (-0.35 * ant * (1 - hit) - 0.05) * on);
-    p.armL.rotation.set((0.2 + 0.4 * ext) * on, 0, (0.35 + 0.2 * ext) * on);
-    p.body.position.z = -0.1 * ant * (1 - hit) + 0.45 * ext; p.body.position.y = BODY_Y - 0.12 * ext;
-    p.body.rotation.set((-0.08 * ant * (1 - hit) + 0.38 * ext), (0.35 * ant * (1 - hit) - 0.3 * ext), 0);
-    p.legL.rotation.set(-0.85 * ext, 0, 0.05); p.legR.rotation.set(0.6 * ext, 0, -0.05);
+    front.rotation.set(-0.6 * step - 0.05, 0, 0.06 * d); rear.rotation.set(0.42 * step, 0, -0.06 * d);
+  } else if (pose === 'thrust' || pose === 'lunge') { // estocada / INVESTIDA: recolhe o braço → dispara à frente com avanço → (investida segura esticado) → recolhe
+    const lunge = pose === 'lunge', u = Math.min(1, progress);
+    const ant = lunge ? 0 : smooth01(u / 0.22), hit = lunge ? easeOut3(u / 0.14) : easeOut3((u - 0.22) / 0.2);
+    const rec = smooth01((u - (lunge ? 0.66 : 0.6)) / (lunge ? 0.34 : 0.4)), on = 1 - rec, ext = hit * on, k = lunge ? 1.25 : 1;
+    p.armR.rotation.set(lerp(lerp(-0.4, -0.55, ant), -1.6, hit) * on - 0.35 * rec, 0, lerp(-0.35 * ant, 0.05, hit) * on - 0.1 * rec);
+    p.armL.rotation.set((0.25 + 0.45 * ext) * on, 0, (0.35 + 0.25 * ext) * on);
+    p.body.position.z = (-0.08 * ant * (1 - hit) + 0.4 * ext) * k; p.body.position.y = BODY_Y - 0.12 * ext * k;
+    p.body.rotation.set(-0.06 * ant * (1 - hit) + 0.24 * ext * k, (-0.4 * ant * (1 - hit) + 0.2 * ext), 0);
+    p.legL.rotation.set(-0.85 * ext * k, 0, 0.05); p.legR.rotation.set(0.6 * ext * k, 0, -0.05);
+  } else if (pose === 'lungeCharge') { // preparando a investida: base baixa, braço recolhido do lado, tronco torcido, tremendo
+    const k2 = smooth01(progress), tr = Math.sin(ph * 31) * (0.01 + 0.03 * (progress >= 1 ? 1 : 0)) * k2;
+    p.armR.rotation.set(-0.55 * k2 - 0.35 * (1 - k2) + tr, 0, -0.4 * k2);
+    p.armL.rotation.set(-0.6 * k2, 0, 0.5 * k2);
+    p.body.rotation.set(-0.05 * k2, -0.5 * k2 + tr, 0); p.body.position.y = BODY_Y - 0.16 * k2; p.body.position.z = -0.06 * k2;
+    p.legL.rotation.set(-0.55 * k2, 0, 0.14 * k2); p.legR.rotation.set(0.45 * k2, 0, -0.14 * k2);
   } else if (pose === 'uppercut') { // de baixo para cima: agacha e enrola → explode para cima → volta
     const u = Math.min(1, progress), low = smooth01(u / 0.25), up = easeOut3((u - 0.22) / 0.26), rec = smooth01((u - 0.62) / 0.38), on = 1 - rec;
     p.armR.rotation.set((0.55 * low * (1 - up) - 2.7 * up) * on - 0.35 * rec, 0.15 * on, -0.3 * on);

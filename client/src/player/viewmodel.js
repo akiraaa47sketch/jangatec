@@ -55,80 +55,80 @@ const SWIM_STROKE = [
 // dedos: esticados no deslize, um pouco fechados na puxada
 const sampleCurl = (u) => (u > 0.4 && u < 0.78 ? 0.08 + 0.12 * Math.sin((u - 0.4) / 0.38 * Math.PI) : 0.05);
 
-// Keyframes [tempo, [px, py, pz, rx, ry, rz]] relativos à pose de empunhadura.
-const SWINGS = {
-  parry: [ // recolhe um instante e chicoteia a arma para fora, desviando o golpe; segura e volta
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.1, [-0.07, 0.06, 0.04, 0.18, 0.45, 0.55], 'out'],
-    [0.26, [0.26, 0.18, -0.13, 0.45, -1.05, -1.28], 'snap'],
-    [0.55, [0.27, 0.13, -0.1, 0.34, -1.08, -1.25]],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  slashA: [ // do alto-direita para baixo-esquerda (arma bem armada, corte rápido, acompanha e volta)
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.28, [0.14, 0.13, 0.08, 0.48, -0.38, -0.7], 'out'],
-    [0.5, [-0.32, -0.14, -0.26, -0.62, 1.1, 0.68], 'snap'],
-    [0.74, [-0.37, -0.16, -0.18, -0.74, 1.26, 0.76], 'out'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  slashB: [ // revés, da esquerda para a direita
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.28, [-0.3, 0.05, 0.1, 0.18, 1.1, 0.62], 'out'],
-    [0.5, [0.2, -0.13, -0.26, -0.38, -0.9, -0.8], 'snap'],
-    [0.74, [0.23, -0.15, -0.18, -0.44, -1.0, -0.86], 'out'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  slashShort: [
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.28, [-0.14, 0.03, 0.08, 0.12, 0.78, 0.45], 'out'],
-    [0.52, [0.11, -0.07, -0.16, -0.22, -0.66, -0.6], 'snap'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  overhead: [ // golpe de cima para baixo
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.3, [0.03, 0.36, 0.18, 1.08, -0.1, -0.15], 'out'],
-    [0.52, [-0.04, -0.28, -0.3, -0.8, 0.1, 0.1], 'snap'],
-    [0.76, [-0.04, -0.3, -0.22, -0.85, 0.1, 0.1], 'out'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  heavy: [ // pesado carregado: começa da arma armada por cima do ombro e desce na diagonal
-    [0, [0.1, 0.24, 0.2, 1.15, -0.3, -0.55]],
-    [0.16, [0.13, 0.3, 0.26, 1.3, -0.38, -0.65], 'out'],
-    [0.4, [-0.32, -0.24, -0.36, -0.9, 1.0, 0.76], 'snap'],
-    [0.7, [-0.36, -0.29, -0.28, -0.96, 1.1, 0.8], 'out'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  stab: [ // estocada
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.3, [0.06, 0.02, 0.13, 0.14, -0.12, -0.12], 'out'],
-    [0.48, [-0.08, 0.04, -0.38, 0.0, 0.18, 0.05], 'snap'],
-    [0.72, [-0.08, 0.04, -0.32, 0.0, 0.18, 0.05]],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-  riposte: [ // contra-ataque depois do parry: estocada curta e brutal, com giro do pulso
-    [0, [0.04, 0.06, 0.06, 0.2, -0.2, -0.3]],
-    [0.22, [0.08, 0.05, 0.16, 0.22, -0.2, -0.5], 'out'],
-    [0.42, [-0.1, 0.02, -0.44, -0.05, 0.25, 0.4], 'snap'],
-    [0.7, [-0.1, 0.0, -0.38, -0.08, 0.25, 0.45]],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
-};
 // 3º elemento opcional da chave = curva do trecho que CHEGA nela: 'snap' = arranca rápido e freia
 // no fim (o corte: a lâmina chega com velocidade no ponto de impacto), 'in' = vai acelerando (armar).
 const EASE = { snap: (u) => 1 - (1 - u) ** 3, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u) };
-// A CÂMERA acompanha o golpe (1ª pessoa): [inclinação, olhar para cima/baixo, virar] em radianos.
-// Corte da direita para a esquerda inclina e puxa a visão junto com a lâmina; de cima para baixo dá um
-// mergulho no impacto. Bem pouquinho (até ~3°): dá peso sem enjoar.
-const SWING_CAM = {
-  slashA: [[0, [0, 0, 0]], [0.28, [-0.03, 0.012, -0.01], 'out'], [0.5, [0.045, -0.014, 0.018], 'snap'], [0.74, [0.03, -0.01, 0.012], 'out'], [1, [0, 0, 0]]],
-  slashB: [[0, [0, 0, 0]], [0.28, [0.03, 0.012, 0.01], 'out'], [0.5, [-0.045, -0.014, -0.018], 'snap'], [0.74, [-0.03, -0.01, -0.012], 'out'], [1, [0, 0, 0]]],
-  slashShort: [[0, [0, 0, 0]], [0.28, [0.015, 0.006, 0], 'out'], [0.52, [-0.025, -0.008, -0.01], 'snap'], [1, [0, 0, 0]]],
-  overhead: [[0, [0, 0, 0]], [0.3, [0, 0.03, 0], 'out'], [0.52, [0.004, -0.048, 0], 'snap'], [0.76, [0, -0.03, 0], 'out'], [1, [0, 0, 0]]],
-  heavy: [[0, [-0.02, 0.02, -0.01]], [0.16, [-0.035, 0.03, -0.015], 'out'], [0.4, [0.065, -0.045, 0.025], 'snap'], [0.7, [0.04, -0.03, 0.015], 'out'], [1, [0, 0, 0]]],
-  stab: [[0, [0, 0, 0]], [0.3, [0, 0.01, 0], 'out'], [0.48, [0, -0.016, 0], 'snap'], [1, [0, 0, 0]]],
-  riposte: [[0, [0.01, 0.01, 0]], [0.22, [0.015, 0.015, 0], 'out'], [0.42, [-0.025, -0.025, 0], 'snap'], [1, [0, 0, 0]]],
-  parry: [[0, [0, 0, 0]], [0.26, [-0.035, 0.012, -0.012], 'snap'], [1, [0, 0, 0]]],
+// ---------- golpes de arma branca como ARCOS ----------
+// A mão gira em volta do ombro (azimute/elevação/alcance) e a lâmina sai do braço com a dobra do pulso;
+// o fio fica virado para onde o golpe vai. Assim a ponta da lâmina varre a tela numa curva, como um
+// braço de verdade (interpolar posições em linha reta deixava o golpe duro).
+// Chave: [t, az, el, r, bAz, bEl, roll, curva] — az + = direita, el + = cima (rad), r = alcance da mão (m),
+// bAz/bEl = dobra do pulso (lâmina mais para o lado/para cima que o braço), roll = fio: 0 para baixo,
+// +π/2 para a esquerda, −π/2 para a direita, π para cima. Antes da 1ª chave a arma sai da pose de
+// empunhadura; depois da última, volta para ela.
+const ARC_PIVOT = new THREE.Vector3(0.12, -0.25, 0.0);
+const H = Math.PI / 2;
+const ARCS = {
+  // corte da direita para a esquerda: a lâmina vem armada atrás do ombro direito, cruza a tela deitada e
+  // termina apontando para a esquerda, embaixo
+  slashA: [[0.26, 0.85, 0.42, 0.42, 0.85, 0.4, 1.2, 'out'], [0.4, 0.48, 0.3, 0.46, 0.1, 0.1, 1.4, 'in'], [0.5, 0.05, 0.18, 0.48, -0.7, -0.05, 1.55, 'snap'],
+    [0.64, -0.5, 0.06, 0.46, -0.85, -0.12, 1.65, 'out'], [0.76, -0.55, 0.04, 0.45, -0.88, -0.13, 1.65]],
+  // revés: da esquerda para a direita, subindo
+  slashB: [[0.26, -0.8, 0.1, 0.42, -0.85, 0.05, -1.4, 'out'], [0.4, -0.45, 0.18, 0.46, -0.1, 0.1, -1.5, 'in'], [0.5, -0.1, 0.25, 0.48, 0.95, 0.12, -1.55, 'snap'],
+    [0.64, 0.45, 0.38, 0.45, 1.1, 0.22, -1.6, 'out'], [0.76, 0.5, 0.4, 0.44, 1.12, 0.23, -1.6]],
+  // corte forte na diagonal: arma no alto à direita, desce cruzando até embaixo à esquerda
+  slashC: [[0.28, 0.6, 0.8, 0.44, 0.45, 0.6, 0.6, 'out'], [0.42, 0.32, 0.52, 0.47, 0.0, 0.2, 0.75, 'in'], [0.52, -0.05, 0.16, 0.5, -0.7, -0.2, 0.85, 'snap'],
+    [0.68, -0.45, -0.05, 0.47, -0.95, -0.4, 0.95, 'out'], [0.8, -0.5, -0.07, 0.46, -0.97, -0.41, 0.95]],
+  // de cima para baixo (cano, martelo, tábua)
+  overhead: [[0.28, 0.18, 0.82, 0.46, 0, 0.75, 0, 'out'], [0.42, 0.12, 0.55, 0.49, 0, 0.3, 0, 'in'], [0.52, 0.05, 0.2, 0.52, 0, -0.35, 0, 'snap'],
+    [0.68, 0.02, -0.02, 0.5, 0, -0.75, 0, 'out'], [0.8, 0.02, -0.04, 0.49, 0, -0.77, 0]],
+  // estocada: recolhe ao lado do peito e dispara a ponta reto para a frente
+  stab: [[0.26, 0.42, 0.28, 0.4, -0.75, -0.05, H, 'out'], [0.46, 0.16, 0.16, 0.68, -0.5, 0.04, H, 'snap'], [0.66, 0.16, 0.15, 0.66, -0.5, 0.04, H], [0.8, 0.2, 0.16, 0.58, -0.55, 0.0, H, 'in']],
+  // faca: corte curto e rápido
+  slashShort: [[0.24, -0.55, 0.15, 0.44, -0.6, 0.05, -1.45, 'out'], [0.48, 0.3, 0.26, 0.52, 0.4, 0.12, -1.55, 'snap'], [0.66, 0.5, 0.32, 0.48, 0.6, 0.15, -1.6, 'out']],
+  // investida: sai da pose carregada e estica tudo para a frente, segura e volta
+  lunge: [[0.0, 0.42, 0.35, 0.44, -0.75, -0.1, H], [0.14, 0.16, 0.16, 0.72, -0.48, 0.05, H, 'snap'], [0.62, 0.16, 0.15, 0.7, -0.48, 0.05, H], [0.8, 0.2, 0.16, 0.6, -0.55, 0.0, H, 'in']],
 };
+// poses paradas: defesa (lâmina deitada na frente do rosto, fio para a frente) e investida carregada
+const ARC_BLOCK = [0.0, 0.45, 0.42, -1.45, -0.35, -H];
+const ARC_CHARGE = [0.42, 0.35, 0.44, -0.75, -0.1, H];
+const ARC_CHARGE_HAMMER = [0.18, 0.82, 0.46, 0, 0.75, 0];
+const _ap = new THREE.Vector3(), _aq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _am = new THREE.Matrix4();
+const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _azv = new THREE.Vector3(), _adir = new THREE.Vector3(), _aup = new THREE.Vector3();
+const _aeul = new THREE.Euler(0, 0, 0, 'YXZ'), _ak = [0, 0, 0, 0, 0, 0];
+const sph = (a, e, out) => out.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+// pose da arma (posição da empunhadura + rotação) para os parâmetros k = [az, el, r, bAz, bEl, roll]
+function arcPose(k, outP, outQ) {
+  sph(k[0], k[1], outP).multiplyScalar(k[2]).add(ARC_PIVOT);
+  sph(k[0] + k[3], k[1] + k[4], _adir);
+  _azv.copy(_adir).negate();                                   // a lâmina aponta para -Z da arma
+  _aup.set(0, 1, 0); if (Math.abs(_aup.dot(_azv)) > 0.97) _aup.set(0, 0, -1);
+  _ay.copy(_aup).addScaledVector(_azv, -_aup.dot(_azv)).normalize();
+  _ax.crossVectors(_ay, _azv);
+  const c = Math.cos(k[5]), s = Math.sin(k[5]);
+  const yx = _ay.x * c + _ax.x * s, yy = _ay.y * c + _ax.y * s, yz = _ay.z * c + _ax.z * s; // gira o fio em volta da lâmina
+  _ay.set(yx, yy, yz); _ax.crossVectors(_ay, _azv);
+  _am.makeBasis(_ax, _ay, _azv); outQ.setFromRotationMatrix(_am);
+}
+// parâmetros do arco no instante u (0..1) e o peso dele sobre a pose de empunhadura
+function sampleArc(keys, u, out) {
+  const first = keys[0], last = keys[keys.length - 1];
+  if (u <= first[0]) { for (let i = 0; i < 6; i++) out[i] = first[i + 1]; return first[0] > 0 ? smooth(u / first[0]) : 1; }
+  if (u >= last[0]) { for (let i = 0; i < 6; i++) out[i] = last[i + 1]; return last[0] < 1 ? 1 - smooth((u - last[0]) / (1 - last[0])) : 1; }
+  for (let j = 1; j < keys.length; j++) {
+    if (u > keys[j][0]) continue;
+    const a = keys[j - 1], b = keys[j], t = clamp((u - a[0]) / (b[0] - a[0]), 0, 1), e = b[7] ? EASE[b[7]](t) : smooth(t);
+    for (let i = 0; i < 6; i++) out[i] = lerp(a[i + 1], b[i + 1], e);
+    break;
+  }
+  return 1;
+}
+// mistura (posição + rotação) da pose atual em direção a uma pose de arco, com peso w
+function blendArc(P, Q, k, w) {
+  if (w <= 0.0005) return;
+  arcPose(k, _ap, _aq);
+  P.lerp(_ap, w); Q.slerp(_aq, w);
+}
 function sampleKeys(keys, p) {
   p = clamp(p, 0, 1);
   for (let i = 1; i < keys.length; i++) {
@@ -305,7 +305,7 @@ export class ViewModel {
   onSwing(w, style = null, dur = null) {
     const styles = (this.spec && this.spec.swing) || ['slashA', 'slashB'];
     this.swingStyle = style || styles[this.combo++ % styles.length];
-    if (this.swingStyle === 'heavy') this.chargeW = 0; // a pose armada passa a ser o 1º quadro do golpe
+    if (this.swingStyle === 'heavy' || this.swingStyle === 'lunge') this.chargeW = 0; // a pose carregada passa a ser o 1º quadro do golpe
     this.swingDur = dur || clamp(w.rate * 0.88, 0.3, 0.55);
     this.swingT = 0;
     return this.swingDur;
@@ -333,8 +333,8 @@ export class ViewModel {
     const s = this.springs, st = this.swingStyle, k = clamp(power, 0.6, 3);
     s.hit.kick(-1.1 * k);
     s.shake.kick(-0.5 * k + Math.random() * 0.1);
-    const dir = st === 'slashA' || st === 'heavy' ? 1 : st === 'slashB' || st === 'slashShort' || st === 'parry' ? -1 : 0;
-    const down = st === 'overhead' || st === 'heavy' ? 1 : st === 'stab' || st === 'riposte' ? 0.4 : 0.15;
+    const dir = st === 'slashA' || st === 'slashC' ? 1 : st === 'slashB' || st === 'slashShort' ? -1 : 0;
+    const down = st === 'overhead' || st === 'slashC' ? 1 : st === 'stab' || st === 'lunge' ? 0.4 : 0.15;
     s.punchYaw.kick(dir * 0.55 * k);
     s.punchPitch.kick(down * 0.6 * k);
     s.shakeR.kick(dir ? dir * 0.7 * k : (Math.random() - 0.5) * 0.9 * k);
@@ -615,10 +615,7 @@ export class ViewModel {
       if (swingP >= 1) { this.swingDur = 0; swingP = -1; }
     }
     let swingOff = null;
-    if (swingP >= 0 && spec && spec.type === 'melee') {
-      swingOff = sampleKeys(SWINGS[this.swingStyle] || SWINGS.slashA, swingP);
-      for (let i = 0; i < 6; i++) { if (i < 3) P[i] += swingOff[i]; else R[i - 3] += swingOff[i]; }
-    }
+    const meleeSpec = !!spec && spec.type === 'melee';
 
     // chute: bota de baixo para a frente; a arma abre para o lado durante o chute
     if (this.kickDur > 0 && this.boot) {
@@ -631,21 +628,10 @@ export class ViewModel {
       P[0] += 0.08 * k; P[1] -= 0.06 * k; R[2] -= 0.3 * k;
       if (u >= 1) { this.kickDur = 0; this.boot.visible = false; }
     }
-    // corpo a corpo: guarda (arma atravessada na frente) e carga do golpe pesado (puxa para trás)
+    // corpo a corpo: peso da defesa e da investida carregada (as poses são arcos; ver ARCS)
     const mel = this.G.melee;
     this.blockW = approach(this.blockW || 0, mel && mel.blocking ? 1 : 0, dt * 12);
-    this.chargeW = approach(this.chargeW || 0, mel && mel.charging ? Math.min(1, mel.holdT / 0.7) : 0, dt * 8);
-    if (spec && spec.type === 'melee') {
-      const bw = this.blockW, cw = this.chargeW;
-      // guarda: arma atravessada na frente do rosto, segura com firmeza (respira de leve)
-      const br = Math.sin(performance.now() * 0.004) * 0.006 * bw;
-      P[0] += -0.17 * bw; P[1] += 0.14 * bw + br; P[2] += 0.08 * bw; R[0] += 0.3 * bw; R[1] += 0.9 * bw; R[2] += 1.35 * bw;
-      // carga: arma sobe por cima do ombro e vai para trás (= 1º quadro do golpe pesado)
-      const ck = SWINGS.heavy[0][1], e = cw * cw * (3 - 2 * cw);
-      for (let i = 0; i < 6; i++) { if (i < 3) P[i] += ck[i] * e; else R[i - 3] += ck[i] * e; }
-      const full = mel.charging && mel.holdT >= 0.7, amp = (0.0015 + (full ? 0.005 : 0)) * e; // tremor de força
-      P[0] += (Math.random() - 0.5) * amp; P[1] += (Math.random() - 0.5) * amp; R[2] += (Math.random() - 0.5) * amp * 4;
-    }
+    this.chargeW = approach(this.chargeW || 0, mel && mel.charging ? Math.min(1, mel.holdT / 0.65) : 0, dt * 8);
     // pistola de pederneira: a espada abre para a direita enquanto a mão esquerda sobe e atira
     const pa = this.G.melee && this.G.melee.pistolAnim, pistolOn = !!(pa && spec && spec.type === 'melee');
     let pUp = 0, pRec = 0;
@@ -655,8 +641,42 @@ export class ViewModel {
       pRec = u > rz ? Math.exp(-(u - rz) * 16) : 0;
       P[0] += 0.05 * pUp; P[1] -= 0.04 * pUp; R[2] -= 0.35 * pUp; R[1] -= 0.15 * pUp;
     }
-    this.weaponRoot.position.set(P[0], P[1], P[2]);
-    this.weaponRoot.rotation.set(R[0], R[1], R[2]);
+    if (meleeSpec) {
+      // arma branca: parte da empunhadura (com balanço, molas e sacar) e mistura as poses em arco por cima
+      const MP = this._mp || (this._mp = new THREE.Vector3()), MQ = this._mq || (this._mq = new THREE.Quaternion());
+      MP.set(P[0], P[1], P[2]); MQ.setFromEuler(_aeul.set(R[0], R[1], R[2], 'YXZ'));
+      const hx = MP.x, hy = MP.y, hz = MP.z;
+      if (this.blockW > 0) { // defesa: lâmina atravessada na frente do rosto, respirando de leve
+        for (let i = 0; i < 6; i++) _ak[i] = ARC_BLOCK[i];
+        _ak[1] += Math.sin(this.time * 2.4) * 0.012;
+        const bh = mel && mel.blockHit; if (bh) { const u = Math.sin(Math.PI * clamp(bh.t / bh.dur, 0, 1)) * (bh.heavy ? 1.6 : 1); _ak[2] -= 0.08 * u; _ak[1] += 0.05 * u; } // tranco do golpe na lâmina
+        blendArc(MP, MQ, _ak, smooth(this.blockW));
+      }
+      if (this.chargeW > 0) { // investida carregada: lâmina recolhida ao lado do peito, tremendo de força
+        const base = spec.id === 'martelo' ? ARC_CHARGE_HAMMER : ARC_CHARGE, full = mel && mel.charging && mel.holdT >= 0.65;
+        for (let i = 0; i < 6; i++) _ak[i] = base[i];
+        const amp = full ? 0.012 : 0.004;
+        _ak[0] += (Math.random() - 0.5) * amp; _ak[1] += (Math.random() - 0.5) * amp; _ak[2] -= 0.04 * this.chargeW;
+        blendArc(MP, MQ, _ak, smooth(this.chargeW));
+      }
+      this.arcNow = null;
+      if (swingP >= 0) {
+        const w = sampleArc(ARCS[this.swingStyle] || ARCS.slashA, swingP, _ak);
+        blendArc(MP, MQ, _ak, w);
+        this.arcNow = { k: _ak.slice(), w };
+        swingOff = [MP.x - hx, MP.y - hy, MP.z - hz, 0, 0, 0];
+      }
+      // molas (tranco do acerto, recuo, aterrissagem) continuam valendo por cima das poses em arco
+      const wv = Math.max(smooth(this.blockW), smooth(this.chargeW), this.arcNow ? this.arcNow.w : 0);
+      if (wv > 0) {
+        MP.z += (kickZ + hit * 0.05) * wv; MP.y += (kickY + land * 0.05 - hit * 0.02) * wv;
+        MQ.multiply(_hq.setFromEuler(_aeul.set((kRx + hit * 0.25) * wv, kRy * wv, kRz * wv, 'YXZ')));
+      }
+      this.weaponRoot.position.copy(MP); this.weaponRoot.quaternion.copy(MQ);
+    } else {
+      this.weaponRoot.position.set(P[0], P[1], P[2]);
+      this.weaponRoot.rotation.set(R[0], R[1], R[2]);
+    }
 
     // peças móveis (ferrolho, bomba, tambor, carregador)
     const parts = spec ? spec.parts || {} : {};
@@ -672,7 +692,7 @@ export class ViewModel {
     this.weaponRoot.updateMatrixWorld(true);
     if (parts.cyl) this.revDrops(parts.cyl);
     // rastro só na parte rápida do golpe (do fim da preparação até o fim do acompanhamento)
-    this.trail.update(dt, swingP > 0.2 && swingP < 0.78 && !!spec && spec.type === 'melee' && this.weaponRoot.visible !== false, this.trailColor);
+    this.trail.update(dt, swingP > 0.3 && swingP < 0.7 && meleeSpec && this.swingStyle !== 'lunge' && this.weaponRoot.visible !== false, this.trailColor);
 
     // brilho do disparo
     this.flashT = Math.max(0, this.flashT - dt);
@@ -784,10 +804,13 @@ export class ViewModel {
     this.camOff.pitch = shake * 0.02 * shk + land * 0.02 * bobK + pPitch * 0.035 * shk;
     this.camOff.yaw = pYaw * 0.03 * shk;
     // a câmera acompanha o golpe (inclina/mergulha junto com a lâmina)
-    if (swingP >= 0 && spec && spec.type === 'melee' && SWING_CAM[this.swingStyle]) {
-      const v = sampleKeys(SWING_CAM[this.swingStyle], swingP);
-      this.camOff.roll += v[0] * shk; this.camOff.pitch += v[1] * shk; this.camOff.yaw += v[2] * shk;
-    }
+    if (swingP >= 0 && meleeSpec && this.arcNow) { // a visão acompanha a lâmina de leve e inclina junto com o corte
+      const k = this.arcNow.k, w = this.arcNow.w, daz = this._prevAz != null ? (k[0] - this._prevAz) / Math.max(dt, 1e-3) : 0;
+      this._prevAz = k[0];
+      this.camOff.yaw += -0.03 * k[0] * w * shk;
+      this.camOff.pitch += 0.02 * k[1] * w * shk;
+      this.camOff.roll += clamp(-daz * 0.004, -0.04, 0.04) * w * shk;
+    } else this._prevAz = null;
     if (this.swimCam) { this.camOff.y += this.swimCam.y; this.camOff.pitch += this.swimCam.pitch; this.camOff.roll += this.swimCam.roll; }
     const baseFov = camSet.fov1p + 5 * this.sprint;
     this.fovTarget = spec && spec.type !== 'melee' ? lerp(baseFov, spec.adsFov, adsEff) : baseFov;
