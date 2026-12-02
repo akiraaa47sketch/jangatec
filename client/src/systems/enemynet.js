@@ -1,7 +1,7 @@
 // Multiplayer dos inimigos: o HOST simula todos (IA, golpes, tiros) e manda "fotos" 10x por segundo;
 // os outros jogadores desenham RÉPLICAS (posição, pose do golpe, aviso "!", estrelinhas, balsa).
 //   • Acerto de um cliente numa réplica → 'ehit' para o host (que aplica dano, alerta o grupo).
-//   • Empurrão/atordoamento/choque de lâminas causados pelo cliente → 'emod' (o host aplica).
+//   • Empurrão/atordoamento causados pelo cliente → 'emod' (o host aplica).
 //   • Golpe/tiro do inimigo num aliado → 'pdmg' para ELE (que bloqueia/apara/esquiva do lado dele).
 //   • Morte → 'edie' para todos; o loot vai só para quem matou.
 //   • Tiros (traçante + som) dos jogadores e dos inimigos, e granadas de morteiro → 'fx' para todos.
@@ -13,8 +13,8 @@ import { animateEnemy } from './evilpills.js';
 import { ghostify } from './enemies.js';
 import { sfx } from '../core/sfx.js';
 
-const MS = ['idle', 'windup', 'strike', 'recover', 'guard', 'stagger', 'clashed', 'evade'];
-const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw', 'swim', 'reload', 'hammer', 'jump'];
+const MS = ['idle', 'windup', 'strike', 'recover', 'guard', 'stagger', 'hitstun', 'evade'];
+const POSES = ['walk', 'aim', 'attack', 'windup', 'heavyWindup', 'kick', 'slashR', 'slashL', 'thrust', 'uppercut', 'slam', 'guard', 'stagger', 'clash', 'sidestep', 'row', 'leap', 'throw', 'swim', 'reload', 'hammer', 'jump', 'spin', 'charge'];
 const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
 const SEND_EVERY = 0.1, RANGE = 140;
 
@@ -41,7 +41,7 @@ export class EnemyNet {
       const flags = (e.pirate ? 1 : 0) | (e.state === 'approach' ? 2 : 0) | (e.ghost ? 4 : 0) | (ab ? 8 : 0) | (e.spinning > 0 ? 16 : 0) | (e.burstLeft > 0 ? 32 : 0) | (e.heat > 0.5 ? 64 : 0);
       const wind = ms.state === 'windup' && mv.wind ? r2(1 - ms.t / mv.wind) : 0;
       l.push([e.id, e.type, r1(x), r2(y), r1(z), r2(yaw), Math.max(0, POSES.indexOf(e.netPose || 'walk')), r2(e.netProg || 0), r1(e.netSpd || 0),
-        Math.round(e.hp), flags, Math.max(0, MS.indexOf(ms.state || 'idle')), (mv.heavy ? 1 : 0) | (mv.kick ? 2 : 0), wind, r2(Math.max(0, ms.t || 0)), Math.round(e.max || e.hp)]);
+        Math.round(e.hp), flags, Math.max(0, MS.indexOf(ms.state || 'idle')), (mv.heavy ? 1 : 0) | (mv.kick ? 2 : 0) | (mv.unblock ? 4 : 0), wind, r2(Math.max(0, ms.t || 0)), Math.round(e.max || e.hp)]);
     }
     net.send({ t: 'ens', l });
   }
@@ -67,7 +67,7 @@ export class EnemyNet {
       e.netPose = POSES[pose] || 'walk'; e.netProg = prog; e.netSpd = spd;
       e.hp = hp; e.max = max || e.max; e.pirate = !!(flags & 1); e.seen = now;
       const ms = e.m || (e.m = {});
-      ms.state = MS[msi] || 'idle'; ms.t = mst; ms.move = { heavy: !!(mvf & 1), kick: !!(mvf & 2), wind: 0.3 }; ms.wind = wind;
+      ms.state = MS[msi] || 'idle'; ms.t = mst; ms.move = { heavy: !!(mvf & 1), kick: !!(mvf & 2), unblock: !!(mvf & 4), wind: 0.3 }; ms.wind = wind;
       if (flags & 2) { if (!e.raft) { e.raft = E._makePirateRaft(); G.scene.add(e.raft); } }
       else if (e.raft) E._removeRaft(e);
       e.rafting = !!(flags & 2); e.spinFlag = !!(flags & 16); e.fireFlag = !!(flags & 32); if (flags & 64) e.heat = Math.max(e.heat || 0, 0.8);
@@ -90,7 +90,7 @@ export class EnemyNet {
       e.mesh.position.copy(p); e.mesh.rotation.set(0, e.yaw, 0);
       animateEnemy(e.mesh, e.netSpd || 0, dt, e.netPose || 'walk', e.netProg || 0);
     }
-    // aviso do golpe ("!"), luva brilhando e estrelinhas de atordoado — iguais aos do host
+    // aviso do golpe (! / !! / ⚠), luva acendendo e estrelinhas de aberto — iguais aos do host
     const M = G.melee, ms = e.m || {};
     if (e.def.spinUp) E.spinGun(e, dt, e.spinFlag || e.fireFlag);
     if (M) {
@@ -137,16 +137,12 @@ export class EnemyNet {
         if (Number.isFinite(m.n) && m.n > 0) E.damage(e, Math.min(400, m.n), m.from || 'remote');
         break;
       }
-      case 'emod': { // host: empurrão / atordoado / choque de lâminas causado por um aliado
+      case 'emod': { // host: empurrão / atordoado / aberto causado por um aliado
         if (!E.auth) return;
         const e = E.byId(m.id); if (!e || e.state === 'dead' || e.creature) return;
-        if (Array.isArray(m.kn)) e.knock = { x: clamp(+m.kn[0] || 0, -16, 16), z: clamp(+m.kn[1] || 0, -16, 16) };
-        if (Number.isFinite(m.up) && m.up > 0 && !e.def.boss) { // arremessado por um aliado: voa e bate em paredes/outros
-          e.body.vel.y = Math.min(6, m.up); e.body.grounded = false; e.flyT = 0.75; e.flyBy = m.from || 'remote'; e.flyHit = new Set([e]);
-        }
+        if (Array.isArray(m.kn)) { e.knock = { x: clamp(+m.kn[0] || 0, -16, 16), z: clamp(+m.kn[1] || 0, -16, 16) }; e.pushedBy = m.from || 'remote'; e.pushedAt = performance.now(); }
         if (Number.isFinite(m.st)) G.melee.staggerEnemy(e, Math.min(2.5, m.st));
         if (Number.isFinite(m.hs)) G.melee.hitstunEnemy(e, Math.min(1.5, m.hs));
-        if (Array.isArray(m.cl)) G.melee.clashEnemy(e, +m.cl[0] || 0, +m.cl[1] || 0);
         break;
       }
       case 'edie': {
@@ -154,7 +150,7 @@ export class EnemyNet {
         if (e && !E.auth && e.state !== 'dead') {
           e.state = 'dead'; e.timer = 5; e.deathT = 0; e.deathSide = m.side || 1;
           sfx.enemyDown(e.body.pos);
-          if (G.melee) { G.melee.setTell(e, null); G.melee.updateStars(e, 0, false); }
+          if (G.melee) G.melee.clearMarks(e);
           if (m.to !== me) G.hud.msg(`${e.def.nome} derrotado`);
         }
         G.world.collected.add(m.id);

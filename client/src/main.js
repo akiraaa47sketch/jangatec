@@ -295,7 +295,7 @@ function frame() {
   let dt = Math.min((ms - last) / 1000, 1 / 30);
   // hit-stop: o mundo quase congela por um instante quando um golpe conecta
   if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.08; }
-  // câmera lenta curta (parry, riposta, esquiva perfeita): o mundo anda a slowMoScale da velocidade
+  // câmera lenta (G.slowMo s a slowMoScale da velocidade) — disponível, mas o combate não usa mais
   else if (G.slowMo > 0) { G.slowMo -= dt; dt *= G.slowMoScale || 0.3; }
   last = ms;
   const { boat, player } = G;

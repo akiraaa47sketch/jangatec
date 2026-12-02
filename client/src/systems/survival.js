@@ -103,14 +103,13 @@ export class Survival {
   damage(n, source, kind = null) {
     if (this.G.admin && this.G.admin.god) return; // painel de admin: imortal
     if (this.G.player.dead) return;
-    if (this.G.melee && this.G.melee.cine) return; // cena de finalização: ninguém machuca o jogador
     if (kind === 'bala' && this.armor > 0 && n > 0) { // colete segura parte do tiro
       n -= n * ARMOR.absorb;
       if (this.G.melee && Math.random() < 0.35) this.G.melee.say(this.G.player.body.pos, 'COLETE', '#c8d2a0');
     }
     if (this.G.player.downed) { this.bleed -= n * 0.15; return; } // apanhar caído encurta o tempo
     this.vida -= n;
-    if (this.G.melee) this.G.melee.onPlayerHurt(n); // apanhou: o estilo do combate despenca
+    if (this.G.melee) this.G.melee.onPlayerHurt(n); // apanhou: o golpe que ainda não acertou é interrompido
     if (n >= 3) sfx.hurt();
     if (this.G.viewmodel) this.G.viewmodel.onHurt(n);
     this.G.player.onHurt(n);

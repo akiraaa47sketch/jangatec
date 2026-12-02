@@ -105,13 +105,6 @@ const SWINGS = {
     [0.72, [-0.08, 0.04, -0.32, 0.0, 0.18, 0.05]],
     [1, [0, 0, 0, 0, 0, 0]],
   ],
-  salute: [ // saudação de esgrimista: lâmina em pé diante do rosto, segura um instante e desce num floreio
-    [0, [0, 0, 0, 0, 0, 0]],
-    [0.28, [-0.15, 0.19, 0.08, 1.2, 0.18, 0.12], 'out'],
-    [0.55, [-0.14, 0.2, 0.07, 1.24, 0.14, 0.1]],
-    [0.72, [0.07, -0.13, -0.12, -0.6, -0.55, -0.4], 'snap'],
-    [1, [0, 0, 0, 0, 0, 0]],
-  ],
   riposte: [ // contra-ataque depois do parry: estocada curta e brutal, com giro do pulso
     [0, [0.04, 0.06, 0.06, 0.2, -0.2, -0.3]],
     [0.22, [0.08, 0.05, 0.16, 0.22, -0.2, -0.5], 'out'],
@@ -135,7 +128,6 @@ const SWING_CAM = {
   stab: [[0, [0, 0, 0]], [0.3, [0, 0.01, 0], 'out'], [0.48, [0, -0.016, 0], 'snap'], [1, [0, 0, 0]]],
   riposte: [[0, [0.01, 0.01, 0]], [0.22, [0.015, 0.015, 0], 'out'], [0.42, [-0.025, -0.025, 0], 'snap'], [1, [0, 0, 0]]],
   parry: [[0, [0, 0, 0]], [0.26, [-0.035, 0.012, -0.012], 'snap'], [1, [0, 0, 0]]],
-  salute: [[0, [0, 0, 0]], [0.28, [0, 0.02, 0], 'out'], [0.55, [0, 0.02, 0]], [0.72, [0.02, -0.02, 0], 'snap'], [1, [0, 0, 0]]],
 };
 function sampleKeys(keys, p) {
   p = clamp(p, 0, 1);
@@ -496,7 +488,7 @@ export class ViewModel {
     const shownIsCurrent = this.shownId === cb.weaponId;
     const spec = this.spec;
     const aimingNow = !!cb.aiming && !!spec && spec.type !== 'melee' && shownIsCurrent;
-    const sprintTarget = (inp.down('ShiftLeft') && speed > CFG.walk + 0.6 && grounded && !aimingNow && !pl.mantle) ? 1 : 0;
+    const sprintTarget = (pl.sprinting && speed > CFG.walk + 0.6 && grounded && !aimingNow && !pl.mantle) ? 1 : 0;
 
     // ---- sacar / guardar ----
     if (this.shownId !== cb.weaponId) {
@@ -593,7 +585,8 @@ export class ViewModel {
     R[0] += kRx + hit * 0.25; R[1] += kRy; R[2] += kRz;
 
     // sacar/guardar e overrides que abaixam a arma
-    const lower = Math.max(this.lowerEquip, wt.swim, wt.mantle * 0.9, wt.heal, wt.carry, wt.reach * 0.35);
+    this.moveW = approach(this.moveW || 0, pl.landRoll ? 1 : pl.sliding ? 0.35 : 0, dt * 10); // rolamento/deslize: arma recolhida
+    const lower = Math.max(this.lowerEquip, wt.swim, wt.mantle * 0.9, wt.heal, wt.carry, wt.reach * 0.35, this.moveW * 0.7);
     P[1] -= lower * 0.34; P[2] += lower * 0.06; R[0] -= lower * 0.9; R[1] += lower * 0.25;
 
     // ---- recarga: deslocamentos da arma + posição da mão esquerda ----
@@ -640,7 +633,7 @@ export class ViewModel {
     }
     // corpo a corpo: guarda (arma atravessada na frente) e carga do golpe pesado (puxa para trás)
     const mel = this.G.melee;
-    this.blockW = approach(this.blockW || 0, mel && (mel.blocking || mel.bind) ? 1 : 0, dt * 12); // travamento de lâminas: arma atravessada empurrando
+    this.blockW = approach(this.blockW || 0, mel && mel.blocking ? 1 : 0, dt * 12);
     this.chargeW = approach(this.chargeW || 0, mel && mel.charging ? Math.min(1, mel.holdT / 0.7) : 0, dt * 8);
     if (spec && spec.type === 'melee') {
       const bw = this.blockW, cw = this.chargeW;
@@ -1258,7 +1251,7 @@ export class ViewModel {
 
   // ---------- desenho ----------
   render(renderer) {
-    if (!this.active || this.G.player.dead || (this.G.naval && this.G.naval.manning) || (this.G.melee && this.G.melee.cine)) return; // cena de cinema: sem braços na tela
+    if (!this.active || this.G.player.dead || (this.G.naval && this.G.naval.manning)) return;
     const r = renderer;
     r.autoClear = false;
     r.clearDepth();

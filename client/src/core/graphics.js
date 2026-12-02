@@ -34,8 +34,8 @@ export const GFX_LABELS = {
   pixelCap: { 1: '1x', 1.5: '1,5x', 2: '2x (retina)' },
   reflect: { off: 'Desligados', ceu: 'Só o céu (leve)', alta: 'Tempo real (cena em volta)', ultra: 'Tempo real ultra (nítido, rápido)' },
 };
-export const IMMERSION_DEFAULTS = (mobile) => ({ shake: 1, bob: true, dof: mobile ? 'off' : 'suave', motion: !mobile, grain: false, lowHp: true, wet: true, wetRaft: true, cine: true });
-export const IMMERSION_KEYS = ['shake', 'bob', 'dof', 'motion', 'grain', 'lowHp', 'wet', 'wetRaft', 'cine'];
+export const IMMERSION_DEFAULTS = (mobile) => ({ shake: 1, bob: true, dof: mobile ? 'off' : 'suave', motion: !mobile, grain: false, lowHp: true, wet: true, wetRaft: true });
+export const IMMERSION_KEYS = ['shake', 'bob', 'dof', 'motion', 'grain', 'lowHp', 'wet', 'wetRaft'];
 GFX_LABELS.dof = { off: 'Desligada', suave: 'Suave', forte: 'Forte (cinema)' };
 const SHADOW = { off: null, baixa: [1024, 52, false], media: [2048, 52, false], alta: [2048, 60, true], ultra: [4096, 85, true] };
 const KEY = 'mare-alta-graficos';
@@ -380,8 +380,8 @@ export class Graphics {
     const eu = this.easu.material.uniforms;
     let src = this.composer.readBuffer.texture;
     const playing = G.started && !G.bench;
-    const cut = this.cutFrames > 0; if (cut) this.cutFrames--; // corte de câmera (cena de cinema): sem rastro do quadro anterior
-    const dof = playing && s.dof !== 'off', motion = playing && s.motion && !cut && !(G.melee && G.melee.cine); // cena de cinema: câmera lenta e suave, sem borrão
+    const cut = this.cutFrames > 0; if (cut) this.cutFrames--; // corte de câmera: sem rastro do quadro anterior
+    const dof = playing && s.dof !== 'off', motion = playing && s.motion && !cut;
     const depthTex = this.composer.readBuffer.depthTexture;
     if ((dof || motion) && depthTex) {
       const fu = this.fx.material.uniforms;
@@ -390,8 +390,7 @@ export class Graphics {
         qu.tDepth.value = depthTex; qu.tPrev.value = a.texture; qu.uNear.value = cam.near; qu.uFar.value = cam.far;
         qu.uRate.value = cut ? 1 : 1 - Math.exp(-dt * 5);
         const pl = G.player, tp = pl && !pl.firstPerson && !(G.combat && G.combat.aiming) && !(G.naval && G.naval.manning);
-        const cine = G.melee && G.melee.cine;
-        qu.uFixed.value = cine ? cine.focus || 3 : tp ? pl.camDist + 0.6 : 0; // 3ª pessoa/cena de cinema: foca os personagens; mirando/1ª pessoa, o centro
+        qu.uFixed.value = tp ? pl.camDist + 0.6 : 0; // 3ª pessoa: foca o personagem; mirando/1ª pessoa, o centro
         r.setRenderTarget(b); this.focus.render(r);
         this.focusRT = [b, a]; fu.tFocus.value = b.texture;
       }

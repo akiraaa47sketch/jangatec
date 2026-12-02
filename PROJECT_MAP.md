@@ -27,7 +27,9 @@ Regra: **leituras de input (`mouse.dx`, `hit()`) só valem até `endFrame`** —
 | Animação 1ª pessoa (recarga, golpe, bob, sprint, nado…) | `player/viewmodel.js` (`reloadPose/reloadHand`, `SWINGS`, `applyOverrides`) |
 | Revólver: tambor, bala a bala / speedloader | modelo `buildCylinder` em `viewmodel-parts.js`; tempos `REV` + planos em `combat.js` (`startReload`); animação `revTimeline`/`revHand`/`updateCylinder` em `viewmodel.js` (debug: `debug.revMode = 'single'\|'speed'`, `debug.revN`) |
 | Câmera 1ª/3ª pessoa, mira, FOV | `player/player.js` → `updateFirstPersonCamera` / `updateCamera` |
-| Movimento, pulo, parkour (mantle) | `player/player.js` → `update`, `tryMantle` |
+| Movimento, pulo, parkour (borda no ar, vault, deslize, rolamento) | `player/player.js` → `MOVE`, `update`, `tryJump`, `tryMantle`, `startSlide`, `onLand` |
+| Combate corpo a corpo (golpes, defesa/aparo, chute, esquiva, pederneira) e IA de luta dos inimigos | `systems/melee.js` → `MELEE` (tempos/custos), `MOVES` (repertório por tipo), `enemyTick` |
+| Dano de arma de fogo (cabeça, queda com distância, dispersão andando) | `systems/combat.js` → `FALLOFF`, `HEADSHOT`, `fire` |
 | Modelo 3ª pessoa / animações Mixamo | `player/castaway.js`, `player/model.js` (placeholder + remotos) |
 | Construção física (pegar/girar/soldar) | `build/build.js` (+ `build/weldgraph.js` solda em grafo/fatias, `world/physics.js` p/ corpos e juntas) |
 | Peças do barco | `boat/pieces.js` (catálogo) e `boat/boat.js` |

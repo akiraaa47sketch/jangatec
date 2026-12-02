@@ -319,7 +319,7 @@ export class Enemies {
   killSilently(e, msg) {
     if (e.state === 'dead') return;
     e.state = 'dead'; e.timer = 5; e.deathT = 0; e.hp = 0;
-    if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); if (e.postBar) e.postBar.visible = false; }
+    if (this.G.melee) this.G.melee.clearMarks(e);
     if (msg) this.G.hud.msg(msg);
     if (this.G.net.online) this.G.net.send({ t: 'edie', id: e.id, side: e.deathSide, to: null, loot: null });
   }
@@ -337,10 +337,7 @@ export class Enemies {
       if (e.hp <= 0) { e.state = 'dead'; if (e.ai && e.ai.onDeath) e.ai.onDeath(e, by); }
       return;
     }
-    if (e.def.armor && !e.replica && !['stagger', 'recover', 'clashed'].includes(e.m && e.m.state)) { // casco fechado
-      n *= e.def.armor;
-      if (G.melee && Math.random() < 0.35) G.melee.say(e.body.pos.clone().setY(e.body.pos.y + 1.6), 'CASCO', '#c8d2da');
-    }
+    if (e.def.armor && !e.replica && !['stagger', 'recover'].includes(e.m && e.m.state)) n *= e.def.armor; // casco fechado
     if (G.vfx && n > 0 && !e.creature) { // faíscas e pedacinhos da cor do inimigo no acerto
       const p = e.body.pos; G.vfx.hit({ x: p.x, y: p.y + 1.1 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333, n >= 25);
     }
@@ -359,7 +356,7 @@ export class Enemies {
       { const pl = e.mesh.userData.pill; if (pl) { pl.rotation.x = 0; pl.position.y = 0; pl.scale.set(1, 1, 1); } }
       sfx.enemyDown(e.body.pos);
       if (G.vfx) { const p = e.body.pos; G.vfx.death({ x: p.x, y: p.y + 1.0 * (e.def.scale || 1), z: p.z }, e.def.cor || 0xaa3333); }
-      if (this.G.melee) { this.G.melee.tokens.delete(e); this.G.melee.setTell(e, null); this.G.melee.updateStars(e, 0, false); if (e.postBar) e.postBar.visible = false; }
+      if (this.G.melee) this.G.melee.clearMarks(e);
       this.G.world.collected.add(e.id);
       const r = Math.random();
       let loot = r < 0.4 ? { municao: 6 } : r < 0.52 ? { bandagem: 1 } : r < 0.64 ? { cartucho: 4 } : null; // curativo só às vezes
@@ -641,6 +638,7 @@ export class Enemies {
   // Reação a dano: brilho vermelho + o corpo reage (tranco na direção do golpe, braços soltos,
   // amassa e estica) e, se foi derrubado, cai e levanta.
   _animateHit(e, dt) {
+    if (this.G.melee) this.G.melee.hpBar(e); // barra de vida discreta depois de apanhar
     if (e.hitT > 0 || e.hitGlow) {
       e.hitT = Math.max(0, e.hitT - dt);
       const k = e.hitT / 0.22, wk = e.whiteT > 0 ? Math.max(0, (e.whiteT -= dt) / 0.07) * 1.3 : 0;
@@ -1084,7 +1082,7 @@ export class Enemies {
       return;
     }
     const pdx = pp.x - p.x, pdz = pp.z - p.z, playerDistance = Math.hypot(pdx, pdz);
-    e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
+    if (!(G.melee && G.melee.lockYaw(e))) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
     void playerDistance;
     e.mesh.position.copy(p);
     e.mesh.rotation.y = e.yaw;
@@ -1105,12 +1103,11 @@ export class Enemies {
     e.mesh.rotation.set(0, e.yaw, 0);
     sfx.splash(p, true);
     if (G.vfx) G.vfx.dust({ x: p.x, y: p.y + 0.9, z: p.z }, 6, 0xdff4ff, 3);
-    if (e.flyT > 0 && G.melee) { // arremessado para fora da jangada
+    if (e.pushedBy && performance.now() - (e.pushedAt || 0) < 1500 && G.melee) { // jogado para fora da jangada (chute/golpe)
       G.melee.say(p, 'AO MAR!', '#7fd8ff', true);
-      if (e.flyBy === 'L') G.melee.gainFury(10);
-      this.damage(e, 8, e.flyBy || 'L');
+      this.damage(e, 10, e.pushedBy);
     }
-    e.flyT = 0;
+    e.pushedBy = null;
   }
   _updateSwim(e, dt) {
     const G = this.G, boat = G.boat, p = e.body.pos;
@@ -1189,7 +1186,7 @@ export class Enemies {
       const T = e.tgt || this.localT, pp = T.pos || this.G.player.body.pos;
       const d = Math.hypot(pp.x - e.body.pos.x, pp.z - e.body.pos.z);
       if (!melee || !fighting || d > 14) { e.engaged = undefined; e.engageT = 0; continue; }
-      const busy = e.m && (e.m.token || e.m.state === 'windup' || e.m.state === 'strike' || e.m.state === 'guard' || e.m.state === 'engarde');
+      const busy = e.m && (e.m.token || e.m.state === 'windup' || e.m.state === 'strike' || e.m.state === 'guard');
       if (e.restT > 0) e.restT -= dt;
       e.engageScore = busy ? -100 : d - (e.engaged ? 1.5 : 0) + (e.engaged && e.engageT > D.rotateAfter ? 6 : 0) + (e.restT > 0 ? 6 : 0);
       if (!pools.has(T.key)) pools.set(T.key, []);
@@ -1330,7 +1327,7 @@ export class Enemies {
       // corpo a corpo: aviso -> golpe -> recuperação, guarda, atordoamento (sistema Melee)
       let mres = null;
       if (!e.def.ranged && dist < 7 && G.melee && Math.abs(pp.y - p.y) < 4.5) mres = G.melee.enemyTick(e, dt, dist); // só no mesmo andar
-      else if (G.melee && (e.knock || e.flyT > 0)) G.melee.applyKnock(e, dt); // atirador chutado/arremessado
+      else if (G.melee && e.knock) G.melee.applyKnock(e, dt); // atirador chutado/empurrado
       if (e.state === 'chase' && e.goal && e.los === false && thinkNow) e.goal = this.route(e, pp.x, pp.z);
       if (e.skillHold > 0) e.skillHold -= dt; else e.skillPose = null;
       if ((mres && mres.hold) || e.post || e.skillHold > 0) { mx = 0; mz = 0; } // usando habilidade: parado
@@ -1392,7 +1389,7 @@ export class Enemies {
       if (p.y < (e.isl.minY ?? -3)) { p.y = (e.isl.minY != null ? e.isl.set.y + 1 : 1.5); b.vel.y = 0; }
 
       const facePlayer = e.state === 'chase' || e.state === 'attack' || e.state === 'retreat';
-      if (facePlayer) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt));
+      if (facePlayer && !(G.melee && G.melee.lockYaw(e))) e.yaw = lerpAngle(e.yaw, Math.atan2(pdx, pdz), Math.min(1, 8 * dt)); // no fim do aviso ele para de girar
       else if (e.post && e.lookYaw != null) e.yaw = lerpAngle(e.yaw, e.lookYaw, Math.min(1, 1.5 * dt));
       else if (mx || mz) e.yaw = lerpAngle(e.yaw, Math.atan2(mx, mz), Math.min(1, 8 * dt));
       e.mesh.position.copy(p);
