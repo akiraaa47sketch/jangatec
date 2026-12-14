@@ -10,6 +10,7 @@
   --display: "Pirata One", Georgia, "Times New Roman", serif;
   --ui: "Nunito", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
   --accent: var(--brass);
+  --glass: rgba(8, 24, 35, 0.72); --hair: rgba(246, 238, 219, 0.12); --ease: cubic-bezier(.2, .8, .2, 1);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--navy); color: var(--ink);
@@ -19,83 +20,93 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--navy);
 body.build-mode, body.build-mode #c { cursor: crosshair; }
 pre { margin: 0; font: inherit; white-space: pre-wrap; }
 kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; border-radius: 5px; text-align: center;
-  font: 800 0.85em/1.4 var(--ui); color: var(--navy); background: linear-gradient(#fbe7b5, var(--brass));
+  font: 600 0.85em/1.4 var(--ui); color: var(--navy); background: linear-gradient(#fbe7b5, var(--brass));
   border: 1px solid var(--brass-dark); box-shadow: 0 2px 0 var(--brass-dark); vertical-align: 1px; text-shadow: none; }
 
 /* ---------- painéis do HUD ----------
    Minimalista: vidro escuro, filete de latão, números em Pirata One. Só o essencial na tela. */
 #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
-.panel { position: absolute; background: linear-gradient(180deg, rgba(14, 38, 54, 0.62), rgba(8, 24, 35, 0.72));
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  border: 1px solid rgba(224, 172, 76, 0.32); border-radius: 14px 4px 14px 4px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28); }
-.panel::before { content: ''; position: absolute; left: 12px; right: 12px; top: -1px; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--brass), transparent); opacity: 0.8; }
+.panel { position: absolute; background: var(--glass); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+/* ícones do HUD (ui/icons.js): uma só família, cor do texto */
+.ico { display: block; width: 18px; height: 18px; fill: currentColor; flex: 0 0 auto; }
 
 /* vitais: só o anel da vida (sem painel); anel de dentro = estamina */
-#vitals { position: absolute; left: 18px; bottom: 18px; display: flex; align-items: center; gap: 8px; }
-#lifeRing { position: relative; width: 62px; height: 62px; flex: 0 0 auto; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55)); }
+#vitals { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; }
+#lifeRing { position: relative; width: 64px; height: 64px; flex: 0 0 auto; }
 #lifeRing svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 #lifeRing circle { fill: none; stroke-linecap: round; }
-.ring-track { stroke: rgba(255, 255, 255, 0.13); stroke-width: 5; }
-.ring-track.thin { stroke-width: 3; stroke: rgba(255, 255, 255, 0.08); }
-.ring-fg { stroke: var(--coral); stroke-width: 5; stroke-dasharray: 169.65 169.65; transition: stroke-dashoffset 0.3s, stroke 0.3s; }
-.ring-stam { stroke: var(--brass-2); stroke-width: 3; stroke-dasharray: 131.95 131.95; transition: stroke-dashoffset 0.1s, opacity 0.5s; }
+.ring-track { stroke: rgba(246, 238, 219, 0.12); stroke-width: 5; }
+.ring-track.thin { stroke-width: 3; stroke: rgba(246, 238, 219, 0.08); }
+.ring-fg { stroke: #f0604a; stroke-width: 5; stroke-dasharray: 169.65 169.65; transition: stroke-dashoffset 0.3s var(--ease), stroke 0.3s var(--ease); }
+.ring-stam { stroke: var(--brass-2); stroke-width: 3; stroke-dasharray: 131.95 131.95; transition: stroke-dashoffset 0.1s linear, opacity 0.4s var(--ease); }
 #lifeRing.fullStam .ring-stam, #lifeRing.fullStam .ring-track.thin { opacity: 0.35; }
-#lifeRing.tired .ring-stam { stroke: #ff7b4a; animation: beat 0.6s infinite; }
-#lifeRing.low .ring-fg { stroke: #ff3b2b; animation: beat 0.9s infinite; }
+/* estamina baixa e vida baixa mudam de cor, sem piscar */
+#lifeRing.tired .ring-stam { stroke: #ff8a5c; }
+#lifeRing.low .ring-fg { stroke: #ff3b2b; }
+#lifeRing.low { box-shadow: 0 0 0 1px rgba(255, 75, 58, 0.6), 0 4px 12px rgba(0, 0, 0, 0.35); }
 @keyframes beat { 50% { opacity: 0.55; } }
 #vidaNum { position: absolute; inset: 0; display: grid; place-items: center; font: 400 21px/1 var(--display); }
 #inv { display: flex; justify-content: center; gap: 4px; }
 #inv:empty { display: none; }
-.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 3px; border-radius: 999px;
-  background: rgba(8, 24, 35, 0.45); font-size: 11.5px; font-weight: 800; }
-.chip i { width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 9px;
-  background: var(--brass); color: var(--navy); text-shadow: none; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border-radius: 8px;
+  background: var(--glass); border: 1px solid var(--hair); font: 500 13px var(--ui); font-variant-numeric: tabular-nums; }
+.chip .ico { width: 14px; height: 14px; color: var(--brass-2); }
+/* efeitos ativos e trava, ao lado do anel de vida (estes estilos tinham sumido) */
+#buffs { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+#buffs:empty { display: none; }
+#buffs .buff, #lockTag { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border-radius: 8px;
+  background: var(--glass); border: 1px solid var(--hair); font: 500 13px var(--ui); font-variant-numeric: tabular-nums; color: var(--ink); }
+#buffs .buff .ico { width: 14px; height: 14px; color: var(--brass-2); }
+#buffs .buff.low { color: #ffb08a; }
+#lockTag { padding: 0 8px; color: var(--brass-2); }
 
 /* objetivo: fita fina no topo (some quando não há objetivo) */
-#objective { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 5px 22px; max-width: min(520px, 60vw);
-  font: 800 12.5px var(--ui); letter-spacing: 0.02em; text-align: center; color: var(--parchment-ink); text-shadow: none;
+#objective { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 24px; max-width: min(520px, 60vw);
+  font: 600 13px/20px var(--ui); text-align: center; color: var(--parchment-ink); text-shadow: none;
   background: linear-gradient(#f7ebcf, var(--parchment)); border-radius: 3px;
   clip-path: polygon(0 0, 100% 0, 97% 50%, 100% 100%, 0 100%, 3% 50%); opacity: 0.92; }
 #objective:empty { display: none; }
 #zoneTag { display: none !important; } /* sem indicador fixo de zona: o nome aparece animado ao entrar (ui/zonetitle.js) */
 
 /* mensagens */
-#msgs { position: absolute; left: 50%; top: 50px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
-#msgs div { background: rgba(8, 24, 35, 0.7); border-radius: 999px; padding: 4px 16px; max-width: min(560px, 80vw); text-align: center;
-  font-size: 13px; box-shadow: inset 0 0 0 1px rgba(224, 172, 76, 0.3); animation: toast 4s forwards; }
+#msgs { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
+#msgs div { background: var(--glass); border: 1px solid var(--hair); border-radius: 8px; padding: 4px 12px; max-width: min(560px, 80vw); text-align: center;
+  font: 500 14px/20px var(--ui); animation: toast 4s var(--ease) forwards; }
 @keyframes toast { 0% { opacity: 0; transform: translateY(-6px); } 6%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* arma equipada: só texto no canto */
-#weapon { position: absolute; right: 20px; bottom: 18px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
-#weapon .wname { font: 400 20px/1 var(--display); letter-spacing: 0.02em; }
-#weapon .wname::after { content: ''; display: block; height: 2px; width: 100%; margin-top: 3px; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--rar, transparent)); opacity: 0.8; }
-#weapon .ammo { font: 400 32px/1 var(--display); margin-top: 2px; }
-#weapon .ammo small { font: 700 13px var(--ui); color: var(--ink-dim); }
+#weapon { position: absolute; right: 16px; bottom: 16px; text-align: right; }
+#weapon .wname { font: 400 20px/24px var(--display); letter-spacing: 0.02em; }
+/* cor da raridade: um filete sólido sob o nome */
+#weapon .wname::after { content: ''; display: block; height: 2px; width: 100%; margin-top: 4px; border-radius: 1px; background: var(--rar, transparent); opacity: 0.7; }
+#weapon .ammo { font: 400 32px/1 var(--display); margin-top: 4px; font-variant-numeric: tabular-nums; }
+#weapon .ammo small { font: 500 13px var(--ui); color: var(--ink-dim); }
 
 /* barra de inventário: armas | consumíveis, cada slot com a tecla configurada; clicável/tocável */
-#invBar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; }
-#hotbar { display: flex; align-items: flex-end; gap: 5px; }
-#hotbar .sep { width: 1px; height: 30px; margin: 0 4px 8px; background: rgba(255, 255, 255, 0.18); }
-.slot { position: relative; pointer-events: auto; cursor: pointer; display: grid; place-items: center; padding: 0; height: 46px;
-  border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(8, 24, 35, 0.42); color: var(--ink);
-  font: 700 11px/1.1 var(--ui); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); transition: transform 0.12s, border-color 0.12s, background 0.12s, opacity 0.2s; }
-.slot:hover { background: rgba(20, 53, 73, 0.6); }
-.slot.wpn { min-width: 70px; max-width: 92px; padding: 0 8px; box-shadow: inset 0 -2px 0 var(--rar, transparent); }
-.slot.use { width: 46px; }
+#invBar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
+#hotbar { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(8, 24, 35, 0.5); border: 1px solid var(--hair); }
+#hotbar .sep { width: 1px; height: 28px; margin: 0 4px; background: var(--hair); }
+.slot { position: relative; pointer-events: auto; cursor: pointer; display: grid; place-items: center; padding: 0; height: 44px;
+  border-radius: 8px; border: 1px solid transparent; background: rgba(246, 238, 219, 0.05); color: var(--ink);
+  font: 500 11px/14px var(--ui); transition: transform 0.15s var(--ease), border-color 0.15s var(--ease), background-color 0.15s var(--ease), opacity 0.2s var(--ease); }
+.slot:hover { background: rgba(246, 238, 219, 0.1); }
+.slot.wpn { min-width: 68px; max-width: 92px; padding: 0 8px; gap: 2px; align-content: center; box-shadow: inset 0 -2px 0 var(--rar, transparent); }
+.slot.use { width: 44px; }
 .slot .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; }
-.slot .ic { font-size: 18px; line-height: 1; color: var(--brass-2); }
-.slot kbd { position: absolute; top: -7px; left: -5px; min-width: 17px; padding: 0 4px; margin: 0; font-size: 9.5px; line-height: 15px; box-shadow: none; }
-.slot em { position: absolute; right: 4px; bottom: 2px; font: 800 10.5px var(--ui); font-style: normal; color: var(--ink); }
+.slot .ic .ico { width: 20px; height: 20px; color: rgba(246, 238, 219, 0.85); }
+.slot .wi .ico { width: 16px; height: 16px; color: rgba(246, 238, 219, 0.85); }
+.slot kbd { position: absolute; top: -6px; left: -4px; min-width: 16px; padding: 0 4px; margin: 0; font-size: 10px; line-height: 14px; box-shadow: none; }
+.slot em { position: absolute; right: 4px; bottom: 2px; font: 500 11px var(--ui); font-style: normal; font-variant-numeric: tabular-nums; color: var(--ink); }
 .slot.wpn em { color: var(--ink-dim); }
-.slot.empty { opacity: 0.35; }
+.slot.empty { opacity: 0.4; }
 .slot.empty kbd { filter: grayscale(1); }
-.slot.active { border-color: var(--brass-2); background: rgba(60, 42, 14, 0.55); transform: translateY(-4px); box-shadow: inset 0 -2px 0 var(--rar, transparent), 0 0 12px rgba(224, 172, 76, 0.3); }
-.slot:active { transform: scale(0.94); }
+/* arma na mão: um degrau de superfície e o filete de corda tracejado embaixo (assinatura) */
+.slot.active { border-color: rgba(224, 172, 76, 0.6); background: rgba(224, 172, 76, 0.14); transform: translateY(-4px); }
+.slot.active::after { content: ''; position: absolute; left: 24%; right: 24%; bottom: -8px; border-top: 2px dashed var(--brass); }
+.slot:active { transform: scale(0.96); }
 
-#prompt { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); font-size: 15px; font-weight: 800; white-space: nowrap;
-  padding: 4px 14px; border-radius: 999px; background: rgba(8, 24, 35, 0.5); }
+#prompt { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); font: 600 15px/24px var(--ui); white-space: nowrap;
+  padding: 4px 12px; border-radius: 8px; background: var(--glass); border: 1px solid rgba(224, 172, 76, 0.4); }
 #prompt:empty { display: none; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
@@ -119,7 +130,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; 
 #cannonReticle.lock { --c: #ff5a3a; }
 #cannonReticle.ready::before { animation: none; }
 #cannonReticle::after { content: attr(data-ammo); position: absolute; left: 50%; top: 60px; transform: translateX(-50%);
-  font: 800 12px var(--ui); white-space: nowrap; }
+  font: 600 13px var(--ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* painel do banjo: braço com as notas */
 #banjoPanel { position: fixed; z-index: 5; left: 50%; bottom: 120px; transform: translateX(-50%); width: min(860px, 96vw);
   padding: 14px 16px; border-radius: 16px 4px 16px 4px; background: linear-gradient(180deg, rgba(14, 38, 54, 0.88), rgba(8, 24, 35, 0.92));
@@ -141,7 +152,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; 
 #banjoPanel .songs button:hover { background: rgba(224, 172, 76, 0.25); }
 body.touch #banjoPanel { bottom: 8px; padding: 8px; } body.touch #banjoPanel .tip { display: none; }
 /* dica de teclas: aparece no começo e some sozinha */
-#hint { position: absolute; left: 16px; top: 16px; font-size: 11.5px; opacity: 0.75; transition: opacity 1.2s; }
+#hint { position: absolute; left: 16px; top: 16px; font: 500 13px var(--ui); color: var(--ink-dim); transition: opacity 1.2s var(--ease); }
 #hint.gone { opacity: 0; }
 #buildPanel { left: 14px; top: 44px; width: 250px; }
 #vignette { position: absolute; inset: 0; opacity: 0; }
@@ -152,22 +163,38 @@ body.touch #banjoPanel { bottom: 8px; padding: 8px; } body.touch #banjoPanel .ti
 @keyframes pulse { 0% { opacity: 1; } 100% { opacity: 0; } }
 
 /* alertas de evento */
-#eventBox { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
-  min-width: min(470px, 92vw); padding: 10px 16px; border-radius: 10px; border: 2px solid #ff8a5c;
-  background: rgba(40, 14, 10, 0.82); animation: alarm 1.1s ease-in-out infinite; }
-#eventBox.furacao { border-color: #a9b8ff; background: rgba(16, 20, 46, 0.85); }
-#eventBox.tsunami { border-color: #5fd2ff; background: rgba(6, 30, 46, 0.85); }
-#eventBox.pirate { border-color: var(--brass); background: rgba(30, 20, 6, 0.85); }
-#eventBox.good { animation: none; border-color: var(--green); }
-#eventBox b#eventTitle { font: 400 22px/1.1 var(--display); letter-spacing: 0.03em; }
-#eventBox p { margin: 2px 0 6px; font-size: 13.5px; }
-#eventArrow { font-size: 30px; color: #fff; display: inline-block; transition: transform 0.1s linear; }
+/* cor por tipo de evento (significa algo); sem brilho pulsando */
+#eventBox { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+  min-width: min(472px, 92vw); padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(255, 138, 92, 0.6);
+  background: rgba(40, 14, 10, 0.84); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+#eventBox.furacao { border-color: rgba(169, 184, 255, 0.6); background: rgba(16, 20, 46, 0.86); }
+#eventBox.tsunami { border-color: rgba(95, 210, 255, 0.6); background: rgba(6, 30, 46, 0.86); }
+#eventBox.pirate { border-color: rgba(224, 172, 76, 0.6); background: rgba(30, 20, 6, 0.86); }
+#eventBox.good { border-color: rgba(98, 238, 145, 0.6); }
+#eventBox b#eventTitle { font: 400 22px/24px var(--display); letter-spacing: 0.02em; }
+#eventBox p { margin: 4px 0 8px; font: 500 14px/20px var(--ui); color: var(--ink-dim); }
+#eventArrow { display: inline-block; color: var(--ink); transition: transform 0.1s linear; }
+#eventArrow .ico { width: 28px; height: 28px; }
 #eventMeter { display: flex; align-items: center; gap: 8px; }
-#eventMeter label { font-size: 11px; opacity: 0.8; min-width: 42px; }
-#eventMeter i { flex: 1; height: 7px; background: rgba(0, 0, 0, 0.5); border-radius: 4px; overflow: hidden; }
-#eventMeter b { display: block; height: 100%; background: #ff6b4a; transition: width 0.15s; }
+#eventMeter label { font: 500 12px var(--ui); color: var(--ink-dim); min-width: 44px; }
+#eventMeter i { flex: 1; height: 6px; background: rgba(0, 0, 0, 0.5); border-radius: 3px; overflow: hidden; }
+#eventMeter b { display: block; height: 100%; background: #ff6b4a; transition: width 0.15s linear; }
 #eventBox.good #eventMeter b { background: var(--green); }
-@keyframes alarm { 0%, 100% { box-shadow: 0 0 0 rgba(255, 120, 80, 0); } 50% { box-shadow: 0 0 22px rgba(255, 120, 80, 0.55); } }
+
+/* caído e barra do chefe (estes estilos tinham sumido) */
+#downed { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; text-align: center; }
+#downed b { font: 400 56px/1 var(--display); color: #ff6b5a; text-shadow: 0 2px 0 rgba(40, 6, 2, 0.8); }
+#downed span { font: 500 14px/20px var(--ui); padding: 4px 12px; border-radius: 8px; background: var(--glass); border: 1px solid var(--hair); }
+#downed .bleed { width: 260px; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+#downed .bleed i { display: block; height: 100%; background: #e2553f; transition: width 0.15s linear; }
+body.downed #c { filter: saturate(0.35) brightness(0.85); }
+body.downed #vignette { opacity: 1; box-shadow: inset 0 0 160px 60px rgba(120, 10, 0, 0.6); }
+#bossBar { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); width: min(520px, 70vw); text-align: center; }
+#bossBar b { display: block; margin-bottom: 4px; font: 400 22px/24px var(--display); letter-spacing: 0.02em; color: var(--ink); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+#bossBar i { display: block; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.55); border: 1px solid var(--hair); overflow: hidden; }
+#bossBar s { display: block; height: 100%; text-decoration: none; background: #e2553f; transition: width 0.2s var(--ease); }
+#bossBar.mini s { background: var(--brass); }
+body.touch #bossBar { top: 44px; width: 44vw; } body.touch #bossBar b { font-size: 16px; line-height: 20px; }
 
 /* ---------- baú de loot ----------
    Um baú de madeira e latão: a tampa (faixa de cima) abre girando para trás, o corpo cresce e os
@@ -423,10 +450,13 @@ body.touch #banjoPanel { bottom: 8px; padding: 8px; } body.touch #banjoPanel .ti
 .swatches button:hover { border-color: rgba(255, 255, 255, 0.35); }
 .swatches button.sel { border-color: var(--brass-2); }
 #voiceHud { position: absolute; left: 16px; top: 44px; display: grid; gap: 4px; }
-#voiceHud div { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border-radius: 999px; background: rgba(8, 24, 35, 0.6); font-size: 12px; opacity: 0.8; width: max-content; }
-#voiceHud div.on { opacity: 1; box-shadow: inset 0 0 0 1px var(--green); }
+#voiceHud div { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px 0 6px; border-radius: 8px; background: var(--glass); border: 1px solid var(--hair);
+  font: 500 13px var(--ui); opacity: 0.8; width: max-content; }
+/* quem está falando: o ponto pulsa porque é ao vivo */
+#voiceHud div.on { opacity: 1; border-color: rgba(98, 238, 145, 0.6); }
 #voiceHud div.on i { animation: beat 0.6s infinite; }
-#voiceHud i { font-style: normal; }
+#voiceHud i { font-style: normal; color: var(--ink-dim); } #voiceHud div.on i { color: var(--green); }
+#voiceHud .ico { width: 14px; height: 14px; }
 @media (max-width: 820px), (max-height: 520px) {
   #menu { padding: 10px max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); align-items: stretch; background: rgba(5, 14, 21, 0.55); }
   .menu-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 10px; height: 100%; }
@@ -484,60 +514,72 @@ body.touch #banjoPanel { bottom: 8px; padding: 8px; } body.touch #banjoPanel .ti
 #touch { position: fixed; inset: 0; z-index: 4; pointer-events: none; user-select: none; -webkit-user-select: none; }
 #touch button { pointer-events: auto; touch-action: none; }
 #tLook { position: absolute; top: 0; right: 0; bottom: 0; width: 55%; pointer-events: auto; touch-action: none; }
-#tStick { position: absolute; left: calc(28px + env(safe-area-inset-left)); bottom: 34px; width: 132px; height: 132px; border-radius: 50%;
-  pointer-events: auto; touch-action: none; background: radial-gradient(circle, rgba(13, 34, 48, 0.25), rgba(13, 34, 48, 0.55));
-  border: 2px solid rgba(224, 172, 76, 0.55); box-shadow: inset 0 0 0 6px rgba(0, 0, 0, 0.15); }
+/* discos escuros e calmos com filete claro; latão só no que está ligado; Atacar é o único coral */
+#tStick { position: absolute; left: calc(28px + env(safe-area-inset-left)); bottom: 32px; width: 132px; height: 132px; border-radius: 50%;
+  pointer-events: auto; touch-action: none; background: rgba(8, 24, 35, 0.35); border: 1.5px solid rgba(246, 238, 219, 0.24); }
 #tKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f6d58c, var(--brass) 60%, var(--brass-dark)); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5); }
-.tPad { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: 26px; width: 210px; height: 190px; }
-.tPad button, .tTop button, .tCtx button { border: 2px solid rgba(224, 172, 76, 0.75); color: var(--ink); background: rgba(13, 34, 48, 0.62);
-  display: grid; place-items: center; font: 800 13px var(--ui); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
-.tPad button { position: absolute; width: 58px; height: 58px; border-radius: 50%; }
-.tPad button svg, .tTop button svg { width: 26px; height: 26px; fill: currentColor; }
-.tPad button span { font: 800 22px var(--ui); }
-.tPad .big { right: 0; bottom: 0; width: 84px; height: 84px; background: rgba(226, 85, 63, 0.55); }
-.tPad .big svg { width: 38px; height: 38px; }
-.tPad [data-act="jump"] { right: 96px; bottom: 0; }
-.tPad [data-act="use"] { right: 2px; bottom: 98px; }
-.tPad [data-act="aim"] { right: 84px; bottom: 74px; }
-.tPad [data-act="reload"] { right: 152px; bottom: 66px; width: 48px; height: 48px; }
-.tPad [data-act="dodge"] { right: 160px; bottom: 6px; width: 50px; height: 50px; }
-.tPad button.on, .tTop button.on, .tCtx button.on { background: rgba(224, 172, 76, 0.55); transform: scale(0.94); }
-.tPad button.lock { background: rgba(224, 172, 76, 0.45); }
-.tPad button.pulse { animation: tpulse 1s infinite; border-color: var(--brass-2); }
-@keyframes tpulse { 50% { box-shadow: 0 0 0 6px rgba(224, 172, 76, 0.35); } }
-.tTop { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
+  background: radial-gradient(circle at 35% 30%, #f3cf7e, #c8902f 75%); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+.tPad { position: absolute; right: calc(24px + env(safe-area-inset-right)); bottom: 24px; width: 260px; height: 176px; }
+.tPad button, .tTop button, .tSide button, .tCtx button { border: 1.5px solid rgba(246, 238, 219, 0.24); color: var(--ink); background: rgba(8, 24, 35, 0.66);
+  display: grid; place-items: center; font: 500 13px var(--ui); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease), transform 0.1s var(--ease); }
+.tPad button { position: absolute; width: 56px; height: 56px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.tPad button svg { width: 22px; height: 22px; fill: currentColor; }
+.tPad button small { font: 500 10px/12px var(--ui); color: var(--ink-dim); pointer-events: none; }
+.tPad .big { right: 0; bottom: 0; width: 80px; height: 80px; background: rgba(226, 85, 63, 0.82); border-color: rgba(246, 238, 219, 0.32); }
+.tPad .big svg { width: 32px; height: 32px; }
+.tPad .big small { color: var(--ink); font-size: 11px; }
+/* três tamanhos: 80 (atacar), 56 (pular, usar, mirar), 48 (o resto) */
+.tPad [data-act="jump"] { right: 92px; bottom: 0; }
+.tPad [data-act="use"] { right: 12px; bottom: 92px; }
+.tPad [data-act="aim"] { right: 84px; bottom: 72px; }
+.tPad [data-act="reload"] { right: 152px; bottom: 64px; width: 48px; height: 48px; }
+.tPad [data-act="dodge"] { right: 160px; bottom: 4px; width: 48px; height: 48px; }
+.tPad [data-act="kick"] { right: 156px; bottom: 124px; width: 48px; height: 48px; }
+.tPad [data-act="crouch"] { right: 212px; bottom: 56px; width: 48px; height: 48px; }
+.tPad button.off, .tTop button.off { display: none; }
+.tPad button.on, .tTop button.on, .tSide button.on, .tCtx button.on { background: rgba(246, 238, 219, 0.2); transform: scale(0.96); }
+.tPad .big.on { background: rgba(226, 85, 63, 1); }
+/* ligado (mirar, agachar, travar, "Mais"): filete de corda tracejado, como a aba ativa do menu */
+.tPad button.lock, .tTop button.lock, .tSide button.lock { border-style: dashed; border-color: var(--brass-2); background: rgba(224, 172, 76, 0.22); color: var(--brass-2); }
+.tPad button.lock small { color: var(--brass-2); }
+/* há algo para usar aqui: o botão acende parado, sem pulsar */
+.tPad button.pulse { border-color: var(--brass-2); color: var(--brass-2); }
+.tPad button.pulse small { color: var(--brass-2); }
+.tTop { position: absolute; right: calc(16px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
 .tTop button { width: 44px; height: 44px; border-radius: 12px; }
-.tSide { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: 226px; display: flex; gap: 8px; }
-.tSide button { width: 42px; height: 42px; border-radius: 10px; border: 2px solid rgba(224, 172, 76, 0.6); color: var(--ink); background: rgba(13, 34, 48, 0.62);
-  display: grid; place-items: center; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
-.tSide button svg { width: 22px; height: 22px; fill: currentColor; }
-.tSide button.on { background: rgba(224, 172, 76, 0.55); transform: scale(0.94); }
-.tSide button.lock { background: rgba(224, 172, 76, 0.45); border-color: var(--brass-2); }
-.tCtx { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); display: none; gap: 8px; }
+.tSide { position: absolute; right: calc(24px + env(safe-area-inset-right)); bottom: 216px; display: flex; gap: 8px; }
+.tSide button { width: 44px; height: 44px; border-radius: 12px; }
+.tTop button svg, .tSide button svg { width: 20px; height: 20px; fill: currentColor; }
+.tCtx { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); display: none; flex-wrap: wrap; justify-content: center; gap: 8px;
+  max-width: calc(100vw - 480px); min-width: 280px; }
 .tCtx.show { display: flex; }
-.tCtx button { padding: 10px 14px; border-radius: 10px; white-space: nowrap; }
+.tCtx button { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px; border-radius: 8px; white-space: nowrap; }
+.tCtx button .ico { width: 16px; height: 16px; }
+.tCtx button.warn { border-color: rgba(255, 138, 106, 0.6); color: #ffc2b0; }
+#tUnweld, #tSail { bottom: auto; top: 38%; }
 
 body.touch #hint { display: none; }
 body.touch #hud { z-index: 5; } /* acima da camada de toque (o HUD não pega toques, só os slots) */
-body.touch #invBar { bottom: calc(8px + env(safe-area-inset-bottom)); max-width: calc(100vw - 470px); min-width: 200px; }
+body.touch #invBar { bottom: calc(8px + env(safe-area-inset-bottom)); max-width: calc(100vw - 472px); min-width: 200px; }
 body.touch #hotbar { flex-wrap: wrap-reverse; justify-content: center; }
-body.touch #hotbar .sep { height: 26px; margin-bottom: 6px; }
+body.touch #hotbar .sep { height: 24px; }
 body.touch .slot { height: 44px; }
-body.touch .slot.wpn { min-width: 58px; padding: 0 6px; font-size: 10.5px; }
+body.touch .slot.wpn { min-width: 56px; padding: 0 4px; font-size: 11px; }
 body.touch .slot.use { width: 44px; }
 body.touch .slot kbd { display: none; }
-body.touch .slot:hover { background: rgba(8, 24, 35, 0.42); }
-body.touch #weapon { top: auto; bottom: 228px; right: calc(184px + env(safe-area-inset-right)); } /* ao lado da fileira inventário/largar/trava */
-body.touch #weapon .wname { font-size: 16px; } body.touch #weapon .ammo { font-size: 22px; }
-body.touch #vitals { left: calc(14px + env(safe-area-inset-left)); bottom: auto; top: 10px; }
-body.touch #lifeRing { width: 50px; height: 50px; } body.touch #vidaNum { font-size: 17px; }
-body.touch .chip { font-size: 11px; padding: 1px 6px 1px 2px; }
-body.touch #objective { max-width: 30vw; font-size: 11px; padding: 4px 16px; top: 10px; }
-body.touch #msgs { top: 44px; } body.touch #msgs div { font-size: 12px; padding: 3px 10px; }
-body.touch #eventBox { top: 70px; min-width: 0; max-width: 46vw; padding: 6px 10px; } body.touch #eventBox b#eventTitle { font-size: 17px; }
+body.touch .slot:hover { background: rgba(246, 238, 219, 0.05); }
+body.touch #weapon { top: auto; bottom: 216px; right: calc(184px + env(safe-area-inset-right)); } /* ao lado da fileira inventário/largar/trava */
+body.touch #weapon:not(:empty) { min-width: 0; padding: 4px 12px 8px; }
+body.touch #weapon .wname { font-size: 16px; line-height: 20px; } body.touch #weapon .ammo { font-size: 24px; }
+body.touch #vitals { left: calc(16px + env(safe-area-inset-left)); bottom: auto; top: 12px; }
+body.touch #lifeRing { width: 52px; height: 52px; } body.touch #vidaNum { font-size: 18px; } body.touch #vidaNum::after { display: none; }
+body.touch #objective { max-width: 30vw; font-size: 12px; padding: 2px 16px; top: 12px; }
+body.touch #msgs { top: 44px; } body.touch #msgs div { font-size: 13px; padding: 2px 8px; }
+/* no celular o aviso fica à esquerda, sob a vida, longe do cartão da arma */
+body.touch #eventBox { left: calc(16px + env(safe-area-inset-left)); transform: none; top: 112px; min-width: 0; max-width: 40vw; padding: 8px 12px; } body.touch #eventBox b#eventTitle { font-size: 18px; line-height: 20px; }
 body.touch #prompt { top: 34%; font-size: 14px; }
-body.touch #voiceHud { top: 68px; left: calc(14px + env(safe-area-inset-left)); }
+body.touch #voiceHud { top: 72px; left: calc(16px + env(safe-area-inset-left)); }
 body.touch #buildAssist kbd { display: none; }
 #invBar.dim { opacity: 0.3; } #invBar.dim .slot { pointer-events: none; }
 
@@ -608,15 +650,15 @@ body.touch #fps { left: auto; right: calc(14px + env(safe-area-inset-right)); to
 
 /* textos curtos sobre a cena (avisos do combate e de outros sistemas) */
 #dmgNums { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.dmg { position: absolute; left: 0; top: 0; font: 800 18px var(--ui); white-space: nowrap; will-change: transform;
+.dmg { position: absolute; left: 0; top: 0; font: 700 18px var(--ui); white-space: nowrap; will-change: transform;
   text-shadow: 0 2px 0 #1a0a05, 0 0 6px rgba(0, 0, 0, 0.7); }
 .dmg.big { font: 400 26px var(--display); letter-spacing: 0.04em; }
 /* efeito ruim (água-viva do escafandrista) */
-#buffs .buff.debuff { background: rgba(120, 20, 80, 0.75); border-color: rgba(255, 122, 217, 0.8); color: #ffd0f2; animation: debuffPulse 0.6s ease-in-out infinite alternate; }
-@keyframes debuffPulse { from { box-shadow: 0 0 0 rgba(255, 122, 217, 0); } to { box-shadow: 0 0 10px rgba(255, 122, 217, 0.7); } }
+#buffs .buff.debuff { background: rgba(70, 14, 48, 0.84); border-color: rgba(255, 122, 217, 0.5); color: #ffd0f2; }
+#buffs .buff.debuff .ico { color: #ff9ee3; }
 
 /* colete balístico vestido */
-#buffs .buff.armor { background: rgba(60, 72, 36, 0.8); border-color: rgba(200, 210, 160, 0.7); color: #e6ecc8; }
+#buffs .buff.armor { color: #e6ecc8; } #buffs .buff.armor .ico { color: #c9d4a0; }
 
 /* retícula: só um círculo simples (sem ponto no meio), igual em 1ª e 3ª pessoa */
 #crosshair, #crosshair.tp, #crosshair.tp.melee { width: 20px; height: 20px; margin: -10px; border: 2px solid rgba(255, 255, 255, 0.9); background: none; }
@@ -648,82 +690,37 @@ body.touch #fps { left: auto; right: calc(14px + env(safe-area-inset-right)); to
    (regras abaixo refinam as de cima; a posição de tudo pode ser mudada no editor ✋ HUD)
    ===================================================================== */
 #vitals, #weapon, #invBar, #objective, #bossBar, #msgs, #prompt { opacity: var(--hud-op, 1); }
-/* vida: disco de vidro com aro de latão atrás do anel */
-#lifeRing { width: 70px; height: 70px; border-radius: 50%;
-  background: radial-gradient(circle at 50% 35%, rgba(28, 74, 99, 0.75), rgba(6, 18, 27, 0.85) 70%);
-  box-shadow: 0 0 0 2px rgba(224, 172, 76, 0.55), 0 0 0 4px rgba(8, 24, 35, 0.6), 0 6px 16px rgba(0, 0, 0, 0.45); }
-#lifeRing svg { padding: 3px; }
-.ring-fg { stroke: url(#none); stroke: #ff5a47; filter: drop-shadow(0 0 3px rgba(255, 80, 60, 0.6)); }
-#vidaNum { font-size: 23px; color: #fff4e0; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6); }
-#vidaNum::after { content: 'VIDA'; position: absolute; top: 72%; font: 800 7px var(--ui); letter-spacing: 0.2em; color: var(--ink-dim); }
-.buff { box-shadow: inset 0 0 0 1px rgba(224, 172, 76, 0.35); }
-/* arma: cartão com faixa da raridade e munição grande */
-#weapon:not(:empty) { padding: 8px 14px 9px; border-radius: 14px 4px 14px 4px; min-width: 150px;
-  background: linear-gradient(180deg, rgba(14, 38, 54, 0.62), rgba(6, 18, 27, 0.78)); border: 1px solid rgba(224, 172, 76, 0.32);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+/* vida: disco de vidro escuro atrás do anel; o anel é o momento de cor */
+#lifeRing { border-radius: 50%; background: var(--glass); box-shadow: 0 0 0 1px var(--hair), 0 4px 12px rgba(0, 0, 0, 0.35); }
+#lifeRing svg { padding: 4px; }
+#vidaNum { font-size: 22px; color: var(--ink); font-variant-numeric: tabular-nums; }
+#vidaNum::after { content: 'Vida'; position: absolute; top: 70%; font: 500 10px/1 var(--ui); color: var(--ink-dim); }
+/* arma: cartão de vidro, filete da raridade e munição grande */
+#weapon:not(:empty) { padding: 8px 12px; border-radius: 12px; min-width: 152px; background: var(--glass); border: 1px solid var(--hair);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
 #weapon .wname small { color: var(--brass-2); font-size: 13px; letter-spacing: 1px; }
-#weapon .ammo { font-size: 36px; color: #fff4e0; }
+#weapon .ammo { font-size: 36px; color: var(--ink); }
 #weapon .ammo small { font-size: 14px; }
-/* barra rápida: espaços de vidro com borda de latão, ícone da arma e brilho no ativo */
-#hotbar { padding: 6px 8px; border-radius: 14px; background: linear-gradient(180deg, rgba(8, 24, 35, 0.25), rgba(8, 24, 35, 0.55));
-  box-shadow: inset 0 0 0 1px rgba(224, 172, 76, 0.18); }
-.slot { border-color: rgba(224, 172, 76, 0.22); background: linear-gradient(180deg, rgba(28, 74, 99, 0.5), rgba(8, 24, 35, 0.7)); border-radius: 10px; }
-.slot.wpn { display: grid; grid-template-rows: auto auto; gap: 0; align-content: center; }
-.slot .wi { font-size: 15px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
-.slot.active { border-color: var(--brass-2); background: linear-gradient(180deg, rgba(120, 84, 28, 0.6), rgba(40, 26, 8, 0.75));
-  box-shadow: inset 0 -2px 0 var(--rar, transparent), 0 0 16px rgba(224, 172, 76, 0.45); }
-.slot.active::after { content: ''; position: absolute; left: 30%; right: 30%; bottom: -6px; height: 3px; border-radius: 3px; background: var(--brass-2); box-shadow: 0 0 8px var(--brass); }
-/* mensagens: fita com filete de latão */
-#msgs div { background: linear-gradient(90deg, rgba(8, 24, 35, 0.86), rgba(14, 38, 54, 0.75)); box-shadow: inset 3px 0 0 var(--brass), inset 0 0 0 1px rgba(224, 172, 76, 0.25), 0 6px 14px rgba(0, 0, 0, 0.3);
-  border-radius: 8px; padding: 5px 16px 5px 14px; }
-/* aviso de interação: pílula com borda de latão que "respira" */
-#prompt { background: linear-gradient(180deg, rgba(14, 38, 54, 0.82), rgba(6, 18, 27, 0.88)); border: 1px solid rgba(224, 172, 76, 0.5);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); padding: 6px 16px; animation: promptIn 0.22s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes promptIn { from { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.94); } }
+#prompt { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); animation: promptIn 0.2s var(--ease); }
+@keyframes promptIn { from { opacity: 0; transform: translateX(-50%) translateY(4px); } }
 #objective { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
 
-/* ---------- botões de toque 2.0 ---------- */
 #touch .tPad button, #tStick, .tSide button, .tTop button { opacity: var(--btn-op, 0.9); }
-.tPad button, .tTop button, .tSide button { background: radial-gradient(circle at 50% 30%, rgba(40, 96, 126, 0.75), rgba(8, 24, 35, 0.82) 70%);
-  border: 2px solid rgba(224, 172, 76, 0.7); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4), inset 0 2px 0 rgba(255, 255, 255, 0.12); color: #fff4e0; }
-.tPad button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
-.tPad button small { font: 800 8.5px/1 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--brass-2); margin-top: 1px; pointer-events: none; }
-.tPad button svg { width: 24px; height: 24px; }
-.tPad .big { background: radial-gradient(circle at 50% 30%, rgba(240, 110, 84, 0.85), rgba(120, 30, 18, 0.85) 70%); border-color: #f3cf7e; }
-.tPad .big small { color: #fff4e0; font-size: 10px; }
-.tPad button.off { display: none; }
-.tPad button.on, .tTop button.on, .tSide button.on { filter: brightness(1.45); }
-.tPad button.lock, .tTop button.lock, .tSide button.lock { background: radial-gradient(circle at 50% 30%, rgba(243, 207, 126, 0.85), rgba(138, 100, 32, 0.85) 70%); color: #2b1c08; }
-.tPad button.lock small { color: #2b1c08; }
-.tPad { width: 250px; height: 210px; }
-.tPad [data-act="kick"] { right: 160px; bottom: 120px; width: 50px; height: 50px; }
-.tPad [data-act="crouch"] { right: 212px; bottom: 58px; width: 46px; height: 46px; }
-.tPad [data-act="dodge"] { right: 164px; bottom: 2px; width: 54px; height: 54px; }
-.tPad [data-act="reload"] { right: 152px; bottom: 62px; width: 50px; height: 50px; }
-#tStick { background: radial-gradient(circle, rgba(13, 34, 48, 0.2), rgba(13, 34, 48, 0.6)); }
-#tStick.on { border-color: var(--brass-2); }
-#tStick.run #tKnob { background: radial-gradient(circle at 35% 30%, #fff1c4, #ffb347 60%, #b8621c); box-shadow: 0 0 14px rgba(255, 180, 70, 0.8); }
-.tTop button svg, .tSide button svg { width: 22px; height: 22px; fill: currentColor; }
-.tTop button.off { display: none; }
-.tCtx { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 480px); min-width: 280px; bottom: 82px; }
-.tCtx button { padding: 9px 12px; border-radius: 10px; border: 2px solid rgba(224, 172, 76, 0.7); color: #fff4e0; font: 800 12px var(--ui);
-  background: linear-gradient(180deg, rgba(28, 74, 99, 0.85), rgba(8, 24, 35, 0.88)); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
-.tCtx button.warn { border-color: #ff8a6a; }
-.tCtx button.on { filter: brightness(1.4); }
-#tUnweld, #tSail { bottom: auto; top: 38%; }
+#tStick.on { border-color: rgba(243, 207, 126, 0.6); }
+/* empurrar até o fim = correr: um anel firme no pino, sem brilho */
+#tStick.run #tKnob { box-shadow: 0 0 0 3px rgba(243, 207, 126, 0.5), 0 2px 6px rgba(0, 0, 0, 0.45); }
 /* menu "Mais" (folha de ações) */
 #tMore { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(3, 10, 15, 0.55); pointer-events: auto; }
-.tMoreCard { width: min(460px, 92vw); padding: 14px; border-radius: 16px; background: linear-gradient(180deg, #173a50, #0a1e2b);
-  border: 1px solid var(--line); box-shadow: inset 0 0 0 4px rgba(13, 34, 48, 0.9), inset 0 0 0 5px rgba(224, 172, 76, 0.3), 0 16px 50px rgba(0, 0, 0, 0.6);
-  animation: lootPop 0.25s cubic-bezier(.2, 1.4, .4, 1) both; }
-.tMoreCard header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.tMoreCard header b { font: 400 26px var(--display); color: var(--brass-2); }
-.tMoreCard header button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--ink); font-size: 16px; }
+.tMoreCard { width: min(460px, 92vw); padding: 16px; border-radius: 16px; background: #0b1d29; border: 1px solid var(--hair);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6); animation: menuIn 0.2s var(--ease) both; }
+.tMoreCard header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.tMoreCard header b { font: 400 24px var(--display); color: var(--ink); }
+.tMoreCard header button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--hair); background: rgba(246, 238, 219, 0.04); color: var(--ink); }
 .tMoreGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tMoreGrid button { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; border-radius: 12px; border: 1px solid rgba(224, 172, 76, 0.4);
-  background: rgba(0, 0, 0, 0.28); color: var(--ink); font: 800 12px var(--ui); }
-.tMoreGrid button i { font-style: normal; font-size: 24px; }
-.tMoreGrid button.on { background: rgba(224, 172, 76, 0.35); }
+.tMoreGrid button { display: grid; justify-items: center; gap: 8px; padding: 12px 8px; border-radius: 12px; border: 1px solid var(--hair);
+  background: rgba(246, 238, 219, 0.04); color: var(--ink); font: 500 13px var(--ui); }
+.tMoreGrid button .ico { width: 24px; height: 24px; color: var(--ink-dim); }
+.tMoreGrid button.on { background: rgba(246, 238, 219, 0.16); }
 
 /* ---------- editor de HUD ---------- */
 #hudEdit { position: fixed; z-index: 12; left: 50%; top: 8px; transform: translateX(-50%); width: min(720px, 96vw); pointer-events: auto; }
@@ -752,7 +749,6 @@ body.hud-edit #tLook { pointer-events: none; }
 @media (max-width: 640px), (max-height: 480px) { .he-bar { grid-template-columns: 1fr 1fr; padding: 8px 10px; } .he-title span { display: none; } #hudEdit { top: 4px; } }
 #hudEdit.bottom { top: auto; bottom: 8px; }
 #heFlip { margin-left: auto; width: 32px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--ink); font-size: 15px; cursor: pointer; }
-.tTop [data-act="hud"] { font-size: 20px; line-height: 1; }
 /* mouse solto (Esc, Alt+Tab, menu fechado): clique para voltar a prender o mouse no jogo */
 #lockResume { position: fixed; z-index: 8; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; gap: 4px; justify-items: center;
   padding: 16px 26px; border-radius: 14px; cursor: pointer; color: var(--ink); font: inherit;
@@ -764,11 +760,11 @@ body.hud-edit #tLook { pointer-events: none; }
 body.touch #lockResume { display: none !important; }
 /* setas de ataque vindo de fora da tela (inimigo armando um golpe nas suas costas/lados) */
 #threats { position: absolute; inset: 0; pointer-events: none; }
+/* cor = perigo do golpe; contorno escuro para ler sobre qualquer fundo */
 #threats i { position: absolute; width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 26px solid #ff4a3a;
-  filter: drop-shadow(0 0 8px rgba(255, 60, 40, 0.9)); animation: threatPulse 0.35s ease-in-out infinite alternate; }
-#threats i.heavy { border-bottom-color: #ffd23f; filter: drop-shadow(0 0 8px rgba(255, 200, 60, 0.9)); }
-#threats i.danger { border-bottom-color: #ff2a1a; filter: drop-shadow(0 0 10px rgba(255, 40, 20, 0.95)); }
-@keyframes threatPulse { to { opacity: 0.55; } }
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); }
+#threats i.heavy { border-bottom-color: #ffd23f; }
+#threats i.danger { border-bottom-color: #ff2a1a; }
 
 /* marcador de acerto na mira (armas e corpo a corpo): branco = acerto, dourado = cabeça, vermelho = abate */
 #hitmark { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; pointer-events: none; opacity: 0; }
@@ -781,8 +777,8 @@ body.touch #lockResume { display: none !important; }
 #hitmark.kill { --hm: #ff4b3a; animation-duration: 0.42s; }
 @keyframes hitmark { 0% { opacity: 1; transform: scale(1.35); } 35% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.95); } }
 /* pistola de pederneira (arma branca): pronta / recarregando, embaixo do nome da arma */
-#weapon .flint { font: 800 11px var(--ui); letter-spacing: 0.1em; text-transform: uppercase; color: #a89a86; margin-top: 2px; }
-#weapon .flint.ok { color: #ffd090; }
-#weapon .flint kbd { font-size: 10px; padding: 0 4px; }
-.tPad button.pistol { box-shadow: 0 0 0 2px rgba(255, 208, 144, 0.7); }
+#weapon .flint { font: 500 13px/20px var(--ui); color: var(--ink-dim); margin-top: 4px; font-variant-numeric: tabular-nums; }
+#weapon .flint.ok { color: var(--brass-2); }
+#weapon .flint kbd { font-size: 11px; padding: 0 4px; }
+.tPad button.pistol { border-color: rgba(224, 172, 76, 0.7); }
 .tPad button.wait { opacity: 0.55; }

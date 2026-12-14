@@ -3,6 +3,7 @@ import { ITEM_NAMES, BUFFS } from '../systems/survival.js';
 import { WEAPONS, parseWeaponKey, starsTxt } from '../systems/combat.js';
 import { keyOf, binds } from '../core/keybinds.js';
 import { sfx } from '../core/sfx.js';
+import { icon, weaponIcon, BUFF_ICON } from './icons.js';
 
 // ícones e cores da janela das caixas (raridade das armas pelas estrelas)
 const LOOT_ICON = { bandagem: '🩹', kit: '⛑️', municao: '🟡', cartucho: '🔴', bala_canhao: '⚫', canhao: '💣', canhao_ferro: '💣', gancho: '⚓', barra_proteina: '🍫', energetico: '🥤', chocolate: '🍫', peixe: '🐟', metal: '🔩', colete: '🦺' };
@@ -12,12 +13,12 @@ const $ = (id) => document.getElementById(id);
 const LIFE_C = 2 * Math.PI * 27, STAM_C = 2 * Math.PI * 21; // circunferências dos anéis (r=27 e r=21)
 // consumíveis da barra: item, ação (tecla configurável), ícone, nome
 const CONSUMABLES = [
-  ['bandagem', 'bandage', '✚', 'Bandagem — +30 de vida'],
-  ['kit', 'medkit', '♥', 'Kit médico — vida cheia'],
-  ['barra_proteina', 'food1', '🥜', 'Barra de proteína — +25% de dano por 4 min'],
-  ['energetico', 'food2', '🥤', 'Energético — estamina gasta pela metade por 4 min'],
-  ['chocolate', 'food3', '🍫', 'Chocolate — regenera vida por 4 min'],
-  ['peixe', 'food4', '🐟', 'Peixe — +20 de vida'],
+  ['bandagem', 'bandage', 'bandage', 'Bandagem — +30 de vida'],
+  ['kit', 'medkit', 'medkit', 'Kit médico — vida cheia'],
+  ['barra_proteina', 'food1', 'bar', 'Barra de proteína — +25% de dano por 4 min'],
+  ['energetico', 'food2', 'drink', 'Energético — estamina gasta pela metade por 4 min'],
+  ['chocolate', 'food3', 'chocolate', 'Chocolate — regenera vida por 4 min'],
+  ['peixe', 'food4', 'fish', 'Peixe — +20 de vida'],
 ];
 const RARITY = ['', '#b9c0c4', '#6fdc8c', '#5fb4ff', '#c58bff', '#ffc94d'];
 const short = (nome) => nome.replace(/ (com|de|improvisado|reforçado|pirata).*$/i, '').replace(/^Rifle de precisão$/, 'Precisão');
@@ -82,7 +83,7 @@ export class Hud {
     box.className = `${ev.kind || ''}${ev.good ? ' good' : ''}`;
     $('eventTitle').textContent = ev.title;
     $('eventText').textContent = ev.text || '';
-    $('eventArrow').style.visibility = ev.arrow == null ? 'hidden' : 'visible';
+    $('eventArrow').style.display = ev.arrow == null ? 'none' : '';
     if (ev.arrow != null) $('eventArrow').style.transform = `rotate(${ev.arrow}rad)`;
     $('eventMeter').style.display = ev.meter == null ? 'none' : 'flex';
     if (ev.meter != null) {
@@ -193,22 +194,22 @@ export class Hud {
     $('bossBar').hidden = !boss; document.body.classList.toggle('bossfight', !!boss);
     if (boss) { $('bossName').textContent = boss.def.nome; $('bossFill').style.width = `${Math.max(0, Math.min(100, boss.hp / (boss.max || boss.def.hp) * 100))}%`; $('bossBar').className = boss.def.boss; }
     // itens de instalar (sem tecla): fichinhas discretas acima da barra
-    const chip = (icon, label, n) => n ? `<span class="chip" title="${label}"><i>${icon}</i>${n}</span>` : '';
-    const invHtml = chip('⊛', 'Canhão improvisado (instale a bordo)', inv.canhao || 0) +
-      chip('●', 'Balas de canhão', inv.bala_canhao || 0);
+    const chip = (ic, label, n) => n ? `<span class="chip" title="${label}">${icon(ic)}${n}</span>` : '';
+    const invHtml = chip('cannon', 'Canhão improvisado (instale a bordo)', inv.canhao || 0) +
+      chip('ball', 'Balas de canhão', inv.bala_canhao || 0);
     if (invHtml !== this._inv) { $('inv').innerHTML = invHtml; this._inv = invHtml; }
     // buffs ativos com o tempo que falta
     const arm = G.survival.armor || 0; // colete balístico vestido
-    const armorHtml = arm > 0 ? '<span class="buff armor" title="Colete balístico: corta metade do dano de tiros"><i>⛨</i>Colete</span>' : '';
+    const armorHtml = arm > 0 ? `<span class="buff armor" title="Colete balístico: corta metade do dano de tiros">${icon('shield')}Colete</span>` : '';
     const bf = G.survival.buffs, buffHtml = armorHtml + Object.keys(bf).map((k) => {
       const t = Math.ceil(bf[k]), b = BUFFS[k];
-      return `<span class="buff${b.debuff ? ' debuff' : t <= 20 ? ' low' : ''}" title="${b.nome}: ${b.desc}"><i>${b.icon}</i>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
+      return `<span class="buff${b.debuff ? ' debuff' : t <= 20 ? ' low' : ''}" title="${b.nome}: ${b.desc}">${icon(BUFF_ICON[k])}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
     }).join('');
     if (buffHtml !== this._buffs) { $('buffs').innerHTML = buffHtml; this._buffs = buffHtml; }
     // Arma equipada: só texto, sem painel
     // arma branca: status da pistola de pederneira da mão esquerda (pronta / recarregando)
     const pi = G.melee && G.melee.pistol, blade = w && w.melee && !w.tool && pi;
-    const pistolHtml = blade ? `<div class="flint${pi.ready ? ' ok' : ''}">${pi.ready ? (isTouch() ? 'pistola pronta' : `pistola pronta <kbd>${keyOf('reload')}</kbd>`) : `pistola ${Math.ceil(pi.t)} s`}</div>` : '';
+    const pistolHtml = blade ? `<div class="flint${pi.ready ? ' ok' : ''}">${pi.ready ? (isTouch() ? 'Pistola pronta' : `Pistola pronta <kbd>${keyOf('reload')}</kbd>`) : `Pistola em ${Math.ceil(pi.t)} s`}</div>` : '';
     const weaponHtml = w
       ? `<div class="wname" style="--rar:${RARITY[c.rarOf(w.id)]}">${w.nome} <small>${'★'.repeat(c.rarOf(w.id))}</small></div>` +
         (w.noReload ? `<div class="ammo">${c.mags[w.id]}<small> sem recarga</small></div>` : w.ammo ? `<div class="ammo">${c.reloading > 0 && !c.reloadPlan ? '<small>recarregando…</small>' : `${c.mags[w.id]}<small> / ${inv[w.ammo]}</small>`}</div>` : '') + pistolHtml
@@ -224,14 +225,14 @@ export class Hud {
       const ammo = weapon && (weapon.ammo || weapon.noReload) ? `<em>${c.mags[id]}</em>` : '';
       hot += `<button type="button" data-slot="${i}" class="slot wpn${id === c.weaponId ? ' active' : ''}${weapon ? '' : ' empty'}"` +
         `${weapon ? ` title="${weapon.nome} ${'★'.repeat(c.rarOf(id))}" style="--rar:${RARITY[c.rarOf(id)]}"` : ''}>` +
-        `<kbd>${k}</kbd>${weapon ? `<span class="wi">${WEAPON_ICON(weapon)}</span>` : ''}<span class="nm">${weapon ? short(weapon.nome) : ''}</span>${ammo}</button>`;
+        `<kbd>${k}</kbd>${weapon ? `<span class="wi">${weaponIcon(weapon)}</span>` : ''}<span class="nm">${weapon ? short(weapon.nome) : ''}</span>${ammo}</button>`;
     }
     hot += '<i class="sep"></i>';
-    for (const [item, act, icon, label] of CONSUMABLES) {
+    for (const [item, act, ic, label] of CONSUMABLES) {
       const n = inv[item] || 0;
       if (touch && !n) continue;
       hot += `<button type="button" data-use="${item}" class="slot use${n ? '' : ' empty'}" title="${label}">` +
-        `<kbd>${keyOf(act)}</kbd><span class="ic">${icon}</span><em>${n}</em></button>`;
+        `<kbd>${keyOf(act)}</kbd><span class="ic">${icon(ic)}</span><em>${n}</em></button>`;
     }
     if (hot !== this._hot) { $('hotbar').innerHTML = hot; this._hot = hot; }
 
