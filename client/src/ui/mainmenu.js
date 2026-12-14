@@ -95,7 +95,7 @@ export class MainMenu {
     const list = this.rooms.filter((r) => !q || r.title.toLowerCase().includes(q) || (r.host || '').toLowerCase().includes(q));
     const el = $('srvList');
     if (!list.length) {
-      el.innerHTML = `<div class="srv-empty"><b>${this.rooms.length ? 'Nada encontrado' : 'Nenhuma sala aberta'}</b>${this.rooms.length ? 'Tente outro nome.' : 'Crie a sua e chame a tripulação!'}</div>`;
+      el.innerHTML = `<div class="srv-empty"><b>${this.rooms.length ? 'Nada encontrado' : 'Nenhuma sala aberta'}</b>${this.rooms.length ? 'Tente outro nome.' : 'Crie a sua e chame a tripulação.'}</div>`;
       return;
     }
     const sig = JSON.stringify(list);
