@@ -37,7 +37,7 @@ esquerda (empurre até o fim para correr), arraste a metade direita para girar a
 atacar/pegar, pular, interagir (E), mirar e recarregar, e no topo trocar arma, curar, câmera e tela cheia.
 Durante a construção aparecem Soltar/Soldar/Mover/Cancelar e, no mastro, ◀ Vela ▶.
 
-Teclas padrão abaixo — **todas podem ser trocadas** em Menu → Controles ou no painel de opções (⌨ Teclas),
+Teclas padrão abaixo — **todas podem ser trocadas** em Menu → Controles ou no painel de opções (Teclas),
 com teclado ou mouse. A tabela de ações fica em `client/src/core/keybinds.js`: cada ação tem um contexto
 (andando, construindo ou sempre) e nunca há tecla repetida no mesmo contexto (trocar para uma tecla em
 uso troca as duas de lugar).

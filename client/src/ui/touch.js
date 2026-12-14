@@ -8,6 +8,7 @@
 //   • contextuais: construção (todas as ações), vela, dessoldar
 // Tudo pode ser arrastado/redimensionado no editor de HUD (ui/hudlayout.js).
 import { binds } from '../core/keybinds.js';
+import { icon } from './icons.js';
 
 export const isTouchDevice = () =>
   (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
@@ -36,9 +37,9 @@ const ICON = {
 };
 // menu "Mais": [ação, ícone, rótulo]
 const MORE = [
-  ['zoomIn', '🔍', 'Aproximar'], ['zoomOut', '🔭', 'Afastar'], ['cycle', '🔁', 'Trocar arma'],
-  ['banjoMenu', '🪕', 'Banjo'], ['unweld', '🔧', 'Dessoldar'], ['camera', '👁', '1ª / 3ª pessoa'],
-  ['help', '❔', 'Ajuda'], ['fps', '📈', 'FPS'], ['hudEdit', '✋', 'Personalizar HUD'],
+  ['zoomIn', 'zoomIn', 'Aproximar'], ['zoomOut', 'zoomOut', 'Afastar'], ['cycle', 'cycle', 'Trocar arma'],
+  ['banjoMenu', 'note', 'Banjo'], ['unweld', 'wrench', 'Dessoldar'], ['camera', 'eye', '1ª / 3ª pessoa'],
+  ['help', 'help', 'Ajuda'], ['fps', 'chart', 'FPS'], ['hudEdit', 'move', 'Personalizar HUD'],
 ];
 
 export class TouchControls {
@@ -55,7 +56,7 @@ export class TouchControls {
         <button data-act="full" aria-label="Tela cheia">${ICON.full}</button>
         <button data-act="gfx" aria-label="Gráficos">${ICON.gear}</button>
         <button data-act="mic" aria-label="Segure para falar">${ICON.mic}</button>
-        <button data-act="hud" aria-label="Personalizar HUD (arrastar botões)">✋</button>
+        <button data-act="hud" aria-label="Personalizar HUD (arrastar botões)">${icon('move')}</button>
         <button data-act="more" aria-label="Mais ações">${ICON.more}</button>
       </div>
       <div class="tSide" data-hud="t-side" data-hudlabel="Inventário · largar · travar">
@@ -80,13 +81,13 @@ export class TouchControls {
         <button data-key="Escape" class="warn">Cancelar</button>
       </div>
       <div class="tCtx" id="tSail">
-        <button data-bhold="sailLeft">◀ Vela</button><button data-bhold="sailRight">Vela ▶</button>
+        <button data-bhold="sailLeft">${icon('left')}Vela</button><button data-bhold="sailRight">Vela${icon('right')}</button>
       </div>
-      <div class="tCtx" id="tUnweld"><button data-bact="unweld">🔧 Dessoldar peça</button></div>
+      <div class="tCtx" id="tUnweld"><button data-bact="unweld">${icon('wrench')}Dessoldar peça</button></div>
       <div id="tMore" hidden>
         <div class="tMoreCard">
-          <header><b>Mais ações</b><button data-more="close" aria-label="Fechar">✕</button></header>
-          <div class="tMoreGrid">${MORE.map(([a, ic, l]) => `<button data-more="${a}"><i>${ic}</i><span>${l}</span></button>`).join('')}</div>
+          <header><b>Mais ações</b><button data-more="close" aria-label="Fechar">${icon('close')}</button></header>
+          <div class="tMoreGrid">${MORE.map(([a, ic, l]) => `<button data-more="${a}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>
         </div>
       </div>`;
     this.root.hidden = true; // só aparece durante a partida (não cobre o menu)

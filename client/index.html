@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0d2230">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <title>Jangatec</title>
 <link rel="icon" type="image/svg+xml" href="./jangatec-icon.svg">
 <link rel="stylesheet" href="./style.css">
@@ -18,7 +18,7 @@
   <div id="vignette"></div>
   <div id="dmgNums"></div>
   <div id="downed" hidden>
-    <b>CAÍDO</b>
+    <b>Caído</b>
     <span id="downedText">Arraste-se até um aliado — ele te reanima segurando E</span>
     <div class="bleed"><i id="bleedFill"></i></div>
   </div>
@@ -49,7 +49,7 @@
   </div>
   <div id="msgs" data-hud="msgs" data-hudlabel="Mensagens"></div>
   <div id="eventBox" hidden data-hud="event" data-hudlabel="Alerta de evento">
-    <span id="eventArrow">▲</span>
+    <span id="eventArrow"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 16-8-4-8 4z"/></svg></span>
     <div><b id="eventTitle"></b><p id="eventText"></p>
       <div id="eventMeter"><label id="eventMeterLabel"></label><i><b id="eventMeterFill"></b></i></div></div>
   </div>
@@ -88,7 +88,7 @@
 </div>
 
 <div id="gfxPanel" hidden>
-  <header><h2>Gráficos</h2><span><button id="hudEditOpen" type="button" class="gfx-btn">✋ HUD</button> <button id="keysOpen" type="button" class="gfx-btn">⌨ Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
+  <header><h2>Gráficos</h2><span><button id="hudEditOpen" type="button" class="gfx-btn">HUD</button> <button id="keysOpen" type="button" class="gfx-btn">Teclas</button> <button id="gfxClose" type="button">Fechar</button></span></header>
   <label class="slider">Volume dos efeitos <input id="sfxVolGame" type="range" min="0" max="150" step="5"></label>
   <h3 class="gfx-sec">Câmera</h3>
   <label class="slider">FOV 1ª pessoa <span id="g_fov1pV"></span><input id="g_fov1p" type="range" min="60" max="110" step="1"></label>
@@ -126,7 +126,7 @@
 </div>
 
 <div id="banjoPanel" hidden>
-  <header><h2>♪ Banjo</h2><button type="button" data-close="1">Fechar [B]</button></header>
+  <header><h2>Banjo</h2><button type="button" data-close="1">Fechar [B]</button></header>
   <p class="tip">Toque nota por nota pelo teclado ou clicando. <kbd>Shift</kbd> = sustenido. Aliados por perto recuperam vida enquanto você toca.</p>
   <div class="frets"></div>
   <div class="songs"></div>
@@ -151,7 +151,7 @@
 <div id="help" hidden>
   <div>
     <h2>Controles</h2>
-    <p class="tip">Teclas padrão — todas podem ser trocadas em Menu → Controles ou no painel de opções (botão ⌨ Teclas).</p>
+    <p class="tip">Teclas padrão — todas podem ser trocadas em Menu → Controles ou no painel de opções (botão Teclas).</p>
     <table>
       <tr><td>W A S D</td><td>andar</td><td>Shift</td><td>correr (para a frente)</td></tr>
       <tr><td>Espaço</td><td>pular / agarrar e subir bordas / sair da água</td><td>Mouse ou setas</td><td>câmera</td></tr>
@@ -197,7 +197,7 @@
     <b>Torreta-arpão:</b> fica jogada no <b>fundo do mar</b> — ache na seca (anel dourado no chão) e pegue com [E]; ela aparece como peça: carregue e solde na jangada. Dispara um arpão que crava em inimigos, tubarões e navios e fisga caixotes.<br>
     <b>Bases militares:</b> o <b>Metralhador</b> guarda o pátio com uma minigun — quando os canos começam a girar (<b>!!</b>), procure cobertura; depois da rajada ela superaquece e ele fica exposto. Derrotado, larga a <b>Minigun</b> com 140 balas (sem recarga; ela gira antes de atirar e é pesada).<br>
     <b>Grupo:</b> até 6 jogadores; cada aliado deixa os inimigos um pouco mais resistentes (e as invasões com mais piratas).<br>
-    <b>Nadar cansa:</b> na água a estamina desce e não volta; sem fôlego você começa a se afogar e perde vida aos poucos — volte para a jangada!<br>
+    <b>Nadar cansa:</b> na água a estamina desce e não volta; sem fôlego você começa a se afogar e perde vida aos poucos — volte para a jangada.<br>
     <b>Chefes da seca:</b> com o mar seco pode aparecer o <b>Escafandrista amaldiçoado</b> (evento raro, só no começo da viagem; se a água voltar ele se afoga, se você matar ele larga um saco de loot).<br>
     <b>Eventos do mar:</b> <b>Kraken</b> (corte os tentáculos que agarram a jangada e atire no olho quando a cabeça subir) · <b>tubarões</b> (mordem quem cair na água; dá para matar) · <b>peixes voadores</b> (acerte no ar ou pegue no convés com E: viram comida, tecla =) · <b>tempestade de raios</b> (ondas gigantes o tempo todo; fuja dos anéis brilhando; vela levantada atrai raio para o mastro; raio na água eletrocuta tubarões e piratas) · <b>navio-fantasma</b> na névoa verde (tiro fraco, mas aguenta muito).<br>
     <b>☠ Piratas:</b> invasões anunciadas: às vezes balsas remando até a jangada; às vezes um <b>navio de abordagem</b> que vem de longe bombardeando com canhão, encosta no costado e a tripulação pula de corda para o convés — derrote todos e o navio foge.</p>
@@ -268,14 +268,13 @@
         <button type="button" data-tab="char">Personagem</button>
         <button type="button" data-tab="options">Opções</button>
         <button type="button" data-tab="controls">Controles</button>
-        <button type="button" data-tab="news">Novidades<b id="newsBadge" class="news-badge" hidden>NOVO</b></button>
+        <button type="button" data-tab="news">Novidades<b id="newsBadge" class="news-badge" hidden title="Versão nova"><span>Versão nova</span></b></button>
       </nav>
       <label class="captain"><span>Nome do capitão</span><input id="name" maxlength="16" placeholder="Náufrago" autocomplete="nickname"></label>
     </aside>
 
     <main class="menu-main">
       <section class="tab on" data-tab="play">
-        <p class="eyebrow">Novo jogo</p>
         <h2>Zarpar</h2>
         <p class="lead">Sobreviva, construa sua jangada e explore um oceano que seca e enche.</p>
         <div class="play-grid">
@@ -288,30 +287,29 @@
           <article class="play-card multi">
             <h3>Multiplayer</h3>
             <p>Até 6 náufragos na mesma jangada, com chat de voz por proximidade.</p>
-            <button id="btnQuick" type="button" class="primary">Sala pública</button>
-            <button type="button" class="ghost" data-goto="servers">Ver servidores ou criar sala</button>
+            <div class="card-row"><button type="button" class="link" data-goto="servers">Ver servidores ou criar sala</button></div>
+            <button id="btnQuick" type="button" class="ghost">Entrar em sala pública</button>
           </article>
         </div>
         <div class="play-foot">
-          <span>Teste de desempenho com explosões, ondas, furacão e mar seco.</span>
+          <span>Teste de desempenho com explosões, ondas, furacão e mar seco</span>
           <button id="btnBench" type="button" class="link">Rodar benchmark</button>
         </div>
       </section>
 
       <section class="tab" data-tab="servers">
-        <p class="eyebrow">Multiplayer</p>
         <div class="tab-head">
           <h2>Servidores</h2>
           <span class="live" id="liveState"><i></i><b>conectando…</b></span>
         </div>
         <div class="srv-tools">
-          <input id="srvSearch" type="search" placeholder="Buscar sala…">
+          <input id="srvSearch" type="search" placeholder="Buscar">
           <button id="srvRefresh" type="button" class="ghost icon" title="Atualizar lista">Atualizar</button>
           <button id="srvNew" type="button" class="primary small">Criar sala</button>
         </div>
         <form id="srvCreate" class="srv-create" hidden>
           <label>Nome da sala <input id="newTitle" maxlength="28" placeholder="Jangada do capitão" required></label>
-          <label>Senha <input id="newPass" maxlength="32" type="password" placeholder="opcional — deixe vazio para sala aberta"></label>
+          <label>Senha <input id="newPass" maxlength="32" type="password" placeholder="Opcional, vazio deixa a sala aberta"></label>
           <div class="row2">
             <label>Jogadores <select id="newMax"><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6" selected>6</option></select></label>
             <label>Seed <input id="newSeed" inputmode="numeric" placeholder="aleatória"></label>
@@ -337,7 +335,6 @@
             </div>
           </div>
           <div class="char-edit">
-            <p class="eyebrow">Aparência</p>
             <h2>Personagem</h2>
             <nav class="char-cats" id="charCats" role="tablist"></nav>
             <div class="char-panel" id="charPanel"></div>
@@ -346,7 +343,6 @@
       </section>
 
       <section class="tab" data-tab="options">
-        <p class="eyebrow">Ajustes</p>
         <h2>Opções</h2>
         <div class="opt-grid">
           <article class="opt-card">
@@ -365,7 +361,7 @@
           <article class="opt-card">
             <h3>Som</h3>
             <label class="slider">Volume dos efeitos <input id="sfxVol" type="range" min="0" max="150" step="5"></label>
-            <p class="tip">Tiros, espadas, canhão, explosões, passos, mar e vento.</p>
+            <p class="tip">Tiros, espadas, canhão, explosões, passos, mar e vento</p>
           </article>
           <article class="opt-card">
             <h3>Chat de voz</h3>
@@ -376,20 +372,18 @@
             <label class="slider">Volume das vozes <input id="vVol" type="range" min="0" max="150" step="5"></label>
             <label class="slider">Ganho do microfone <input id="vGain" type="range" min="20" max="300" step="10"></label>
             <div class="meter"><i id="vMeter"></i></div>
-            <p class="tip" id="vTip">O microfone só é pedido quando você marcar a opção.</p>
+            <p class="tip" id="vTip">O microfone só é pedido quando você marcar a opção</p>
           </article>
         </div>
       </section>
 
       <section class="tab tab-news" data-tab="news">
-        <p class="eyebrow">Notas de atualização</p>
         <h2>Novidades</h2>
         <p class="lead">Todas as atualizações do Jangatec. A mais nova fica aberta; clique numa versão antiga para ver o que ela trouxe.</p>
         <div id="patchNotes"></div>
       </section>
 
       <section class="tab" data-tab="controls">
-        <p class="eyebrow">Teclado e mouse</p>
         <h2>Controles</h2>
         <p class="tip">Clique numa tecla e aperte a nova (teclado ou mouse). Se ela já for usada por outra ação no mesmo momento do jogo, as duas trocam de lugar — nunca fica tecla repetida. Clique direito numa tecla volta ao padrão.</p>
         <p class="keys-note" id="keysNote"></p>

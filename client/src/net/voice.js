@@ -7,6 +7,7 @@
 // Só o servidor STUN público é usado (descobre o IP); redes muito restritas podem não conectar.
 import * as THREE from '../three.js';
 import { keyOf } from '../core/keybinds.js';
+import { icon } from '../ui/icons.js';
 
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 const KEY = 'jangatec-voz';
@@ -186,10 +187,10 @@ export class Voice {
   _hud() {
     const el = this.hud; if (!el) return;
     const G = this.G, rows = [];
-    if (this.on && this.settings.mic) rows.push(`<div class="me${this.talking ? ' on' : ''}"><i>🎙</i>${this.talking ? 'Falando' : this.settings.mode === 'ptt' ? `Segure <kbd>${keyOf('ptt')}</kbd> para falar` : 'Microfone aberto'}</div>`);
+    if (this.on && this.settings.mic) rows.push(`<div class="me${this.talking ? ' on' : ''}"><i>${icon('mic')}</i>${this.talking ? 'Falando' : this.settings.mode === 'ptt' ? `Segure <kbd>${keyOf('ptt')}</kbd> para falar` : 'Microfone aberto'}</div>`);
     if (this.on) for (const [id, r] of G.net.remotes) {
       const p = this.peers.get(id);
-      if ((p && p.speaking > 0) || (r.s && r.s.tk)) rows.push(`<div class="on"><i>🔊</i>${(r.s && r.s.n) || 'Aliado'}</div>`);
+      if ((p && p.speaking > 0) || (r.s && r.s.tk)) rows.push(`<div class="on"><i>${icon('speaker')}</i>${(r.s && r.s.n) || 'Aliado'}</div>`);
     }
     const html = rows.join('');
     if (html !== this._html) { el.innerHTML = html; this._html = html; }
